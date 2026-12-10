@@ -1,0 +1,30 @@
+[project]
+name = "quant-trader"
+version = "0.1.0"
+description = "台美股跨市場波段量化交易"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+    "pyarrow>=15.0",
+    "yfinance>=0.2.40",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+chips = ["FinMind>=1.6"]
+news = ["anthropic"]
+broker = ["shioaji", "alpaca-py"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

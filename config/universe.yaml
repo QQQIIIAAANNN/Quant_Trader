@@ -1,0 +1,30 @@
+# 股票池與產業鏈對應。代號採 yfinance 格式（台股加 .TW）
+
+market_index:
+  us: SPY
+  tw: "^TWII"
+
+macro:
+  vix: "^VIX"
+  usdtwd: "TWD=X"
+  fred:
+    fed_funds: DFF
+    us2y: DGS2
+
+chains:
+  ai_server:
+    name: AI 伺服器
+    leaders: [NVDA, AMD, AVGO]
+    tw_followers: ["2330.TW", "2382.TW", "3231.TW", "6669.TW", "3017.TW", "2317.TW"]
+  apple:
+    name: 蘋果供應鏈
+    leaders: [AAPL]
+    tw_followers: ["2317.TW", "3008.TW", "2474.TW"]
+  memory:
+    name: 記憶體
+    leaders: [MU]
+    tw_followers: ["2408.TW", "2344.TW"]
+  networking:
+    name: 網通
+    leaders: [ANET, CSCO]
+    tw_followers: ["2345.TW"]
