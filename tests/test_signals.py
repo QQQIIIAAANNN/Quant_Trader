@@ -1,0 +1,104 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from conftest import make_ohlcv
+from quant_trader.models import Market, Regime
+from quant_trader.signals import regime, technical
+from quant_trader.signals.supply_chain import chain_strength
+from quant_trader.signals.timing import align_next_day, align_same_day
+
+
+def test_align_next_day_uses_only_prior_dates():
+    us = pd.Series([1.0, 2.0], index=pd.to_datetime(["2024-01-02", "2024-01-03"]))
+    tw = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"])
+    assert align_next_day(us, tw).tolist()[1:] == [1.0, 2.0]
+    assert np.isnan(align_next_day(us, tw).iloc[0])
+    assert align_same_day(us, tw).tolist() == [1.0, 2.0, 2.0]
+
+
+@pytest.fixture
+def technical_params(etf_profile):
+    return etf_profile[0]["technical"]
+
+
+def _signals(closes, params, volume=None):
+    bars = make_ohlcv(closes)
+    if volume is not None:
+        bars["volume"] = volume
+    return technical.add_signals(technical.add_indicators(bars, params), params)
+
+
+def test_uptrend_sets_trend_ok(technical_params):
+    df = _signals(np.linspace(100, 160, 120), technical_params)
+    assert df["trend_ok"].iloc[-1]
+    assert not _signals(np.linspace(160, 100, 120), technical_params)["trend_ok"].iloc[-1]
+
+
+def test_breakout_requires_volume(technical_params):
+    closes = list(np.linspace(100, 130, 100)) + [129.0] * 20 + [135.0]
+    quiet = _signals(closes, technical_params)
+    volume = pd.Series(1_000_000.0, index=quiet.index)
+    volume.iloc[-1] = 3_000_000.0
+    loud = _signals(closes, technical_params, volume)
+    assert not quiet["breakout"].iloc[-1]
+    assert loud["breakout"].iloc[-1]
+
+
+def test_pullback_then_reversal(technical_params):
+    rise = list(np.linspace(100, 150, 100))
+    dip = [150 - 2 * i for i in range(1, 7)]  # 跌回 MA20 附近、RSI 走弱
+    closes = rise + dip + [dip[-1] * 1.03]
+    df = _signals(closes, technical_params)
+    assert df["rsi"].iloc[-3] < technical_params["pullback"]["rsi_below"]
+    assert df["pullback"].iloc[-1]
+
+
+def test_rsi_bounds(technical_params):
+    df = _signals(100 + 5 * np.sin(np.arange(80) / 3), technical_params)
+    assert df["rsi"].dropna().between(0, 100).all()
+
+
+@pytest.fixture
+def regime_params(etf_profile):
+    return etf_profile[0]["regime"]
+
+
+def _components(regime_params, vix, us2y_change, fx_change_pct, trend_up=True):
+    days = pd.bdate_range("2020-01-01", periods=260)
+    index_close = pd.Series(np.linspace(100, 200, 260) if trend_up else np.linspace(200, 100, 260), index=days)
+    us2y = pd.Series(np.r_[np.full(240, 2.0), np.full(20, 2.0 + us2y_change)], index=days)
+    usdtwd = pd.Series(np.r_[np.full(240, 30.0), np.full(20, 30.0 * (1 + fx_change_pct / 100))], index=days)
+    macro = {"vix": pd.Series(vix, index=days), "us2y": us2y, "usdtwd": usdtwd}
+    return regime.component_scores(index_close, index_close, macro, regime_params), days
+
+
+@pytest.mark.parametrize(
+    ("vix", "rate", "fx", "trend_up", "expected"),
+    [
+        (15.0, -0.2, -2.0, True, 5),
+        (35.0, 0.3, 2.0, False, -5),
+        (25.0, 0.0, 0.0, True, 2),
+        (25.0, -0.1, -0.5, False, -2),  # 中性區間不計分
+    ],
+)
+def test_regime_score(regime_params, vix, rate, fx, trend_up, expected):
+    components, days = _components(regime_params, vix, rate, fx, trend_up)
+    score = regime.regime_score(components, days, Market.US)
+    assert score.iloc[-1] == expected
+
+
+def test_classify_thresholds(regime_params):
+    labels = regime.classify(pd.Series([2, 1, -1, -2]), regime_params).tolist()
+    assert labels == [Regime.RISK_ON, Regime.NEUTRAL, Regime.NEUTRAL, Regime.RISK_OFF]
+    assert regime.exposure_cap(Regime.RISK_OFF, regime_params) == 0.2
+
+
+def test_chain_strength_range(etf_profile):
+    params = etf_profile[0]["supply_chain"]
+    days = pd.bdate_range("2020-01-01", periods=80)
+    up = pd.Series(np.linspace(100, 150, 80), index=days)
+    down = pd.Series(np.linspace(150, 100, 80), index=days)
+    assert chain_strength({"A": up}, params).iloc[-1] == 1.0
+    assert chain_strength({"A": down}, params).iloc[-1] == -1.0
+    assert chain_strength({"A": up, "B": down}, params).iloc[-1] == 0.0

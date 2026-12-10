@@ -1,0 +1,42 @@
+"""收盤後篩選候選標的（回測引擎與盤後掃描共用）。"""
+
+import pandas as pd
+
+from quant_trader.models import Candidate, Market, MarketData, Setup
+from quant_trader.strategy.scoring import rank_candidates
+
+
+def select_candidates(data: MarketData, day: pd.Timestamp, held: set[str], settings: dict) -> list[Candidate]:
+    """通過趨勢前提 + 任一進場型態（台股另需產業鏈強度 > 門檻），依綜合評分排序。"""
+    rows = {ticker: bars.loc[day] for ticker, bars in data.bars.items() if pd.notna(bars.at[day, "close"])}
+    relative_strength = pd.Series({t: row["rs_return"] for t, row in rows.items()}, dtype=float).rank(pct=True)
+    min_chain = settings["supply_chain"]["min_strength"]
+
+    factors = {}
+    for ticker, row in rows.items():
+        if ticker in held or not (row["trend_ok"] and (row["pullback"] or row["breakout"])):
+            continue
+        chain = float(data.chain[ticker].get(day, 0.0))
+        if data.market is Market.TW and chain <= min_chain:
+            continue
+        factors[ticker] = {
+            "relative_strength": relative_strength.get(ticker, 0.0),
+            "chain": chain,
+            "setup": Setup.PULLBACK if row["pullback"] else Setup.BREAKOUT,
+            "atr": row["atr"],
+        }
+    if not factors:
+        return []
+
+    ranked = rank_candidates(pd.DataFrame.from_dict(factors, orient="index"), settings["scoring"]["weights"])
+    return [
+        Candidate(
+            ticker=ticker,
+            market=data.market,
+            setup=row["setup"],
+            score=float(row["score"]),
+            atr=float(row["atr"]),
+            chain=data.primary_chain.get(ticker),
+        )
+        for ticker, row in ranked.iterrows()
+    ]

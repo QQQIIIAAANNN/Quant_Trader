@@ -1,8 +1,10 @@
 # 策略參數，規則說明見 docs/strategy.md
 
 data:
+  history_start: "2003-01-01"
   cache_dir: data/cache
   news_scores_dir: data/news_scores
+  reports_dir: reports
 
 capital:
   tw: { currency: TWD, initial: 1000000 }
@@ -75,4 +77,4 @@ costs:
 backtest:
   in_sample: ["2015-01-01", "2021-12-31"]
   out_of_sample: ["2022-01-01", "2025-12-31"]
-  benchmarks: ["0050.TW", "SPY"]
+  benchmarks: { TW: "0050.TW", US: SPY }

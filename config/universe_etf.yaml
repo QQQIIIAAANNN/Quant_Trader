@@ -1,0 +1,18 @@
+# 市值型 ETF 股票池。代號採 yfinance 格式
+
+market_index:
+  us: SPY
+  tw: "^TWII"
+
+macro:
+  vix: "^VIX"
+  usdtwd: "TWD=X"
+  fred:
+    fed_funds: DFF
+    us2y: DGS2
+
+chains:
+  tw_market:
+    name: 台股大盤（美股大型股帶動）
+    leaders: [SPY, QQQ]
+    tw_followers: ["0050.TW", "006208.TW"]

@@ -1,0 +1,82 @@
+"""組裝各市場的 MarketData：抓資料 → 指標 → 訊號 → 對齊日曆。"""
+
+from datetime import date
+
+import pandas as pd
+
+from quant_trader.config import chains_of, market_of, resolve_path, tradable_tickers
+from quant_trader.data.macro import fetch_macro
+from quant_trader.data.market import fetch_many
+from quant_trader.models import Market, MarketData
+from quant_trader.signals import regime, technical
+from quant_trader.signals.supply_chain import chain_strength
+from quant_trader.signals.timing import align_next_day, align_same_day
+
+
+def load_dataset(settings: dict, universe: dict, end: date) -> dict[Market, MarketData]:
+    """從 settings.data.history_start 抓到 end，組成台股、美股兩份 MarketData。"""
+    start = date.fromisoformat(settings["data"]["history_start"])
+    cache_dir = resolve_path(settings["data"]["cache_dir"])
+    indices = universe["market_index"]
+    leaders = [t for chain in universe["chains"].values() for t in chain["leaders"]]
+    benchmarks = list(settings["backtest"]["benchmarks"].values())
+    tickers = tradable_tickers(universe) + leaders + benchmarks + [indices["us"], indices["tw"]]
+
+    bars = fetch_many(tickers, start, end, cache_dir)
+    macro = fetch_macro(universe, start, end, cache_dir)
+    return {market: build_market_data(market, bars, macro, settings, universe) for market in Market}
+
+
+def build_market_data(
+    market: Market,
+    bars: dict[str, pd.DataFrame],
+    macro: dict[str, pd.Series],
+    settings: dict,
+    universe: dict,
+) -> MarketData:
+    """純計算，不連網（方便測試）。"""
+    indices = universe["market_index"]
+    calendar = bars[indices[market.value.lower()]].index
+    us_index, tw_index = bars[indices["us"]]["close"], bars[indices["tw"]]["close"]
+
+    components = regime.component_scores(us_index, tw_index, macro, settings["regime"])
+    regimes = regime.classify(regime.regime_score(components, calendar, market), settings["regime"])
+
+    chain_series = _chain_series(bars, universe, settings, calendar, market)
+    tickers = [t for t in tradable_tickers(universe) if market_of(t) is market]
+    return MarketData(
+        market=market,
+        calendar=calendar,
+        bars={t: _prepare_bars(bars[t], calendar, settings) for t in tickers},
+        regime=regimes,
+        chain={t: _max_chain(t, chain_series, universe, calendar) for t in tickers},
+        primary_chain={t: next(iter(chains_of(t, universe)), None) for t in tickers},
+        benchmark=bars[settings["backtest"]["benchmarks"][market.value]]["close"].reindex(calendar),
+    )
+
+
+def _prepare_bars(ohlcv: pd.DataFrame, calendar: pd.DatetimeIndex, settings: dict) -> pd.DataFrame:
+    params = settings["technical"]
+    frame = technical.add_signals(technical.add_indicators(ohlcv, params), params)
+    frame["rs_return"] = frame["close"].pct_change(settings["scoring"]["rs_window"])
+    frame = frame.reindex(calendar)
+    frame[technical.SIGNAL_COLUMNS] = frame[technical.SIGNAL_COLUMNS].fillna(False).astype(bool)
+    return frame
+
+
+def _chain_series(bars, universe, settings, calendar, market) -> dict[str, pd.Series]:
+    """各產業鏈強度，對齊到市場日曆（台股只能用前一個美股交易日）。"""
+    align = align_next_day if market is Market.TW else align_same_day
+    return {
+        chain_id: align(
+            chain_strength({t: bars[t]["close"] for t in chain["leaders"]}, settings["supply_chain"]), calendar
+        ).fillna(0.0)
+        for chain_id, chain in universe["chains"].items()
+    }
+
+
+def _max_chain(ticker: str, chain_series: dict[str, pd.Series], universe: dict, calendar) -> pd.Series:
+    series = [chain_series[c] for c in chains_of(ticker, universe)]
+    if not series:
+        return pd.Series(0.0, index=calendar)
+    return pd.concat(series, axis=1).max(axis=1)

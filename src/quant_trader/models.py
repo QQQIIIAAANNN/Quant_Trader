@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum
 
+import pandas as pd
+
 
 class Market(str, Enum):
     TW = "TW"
@@ -52,10 +54,17 @@ class Position:
     shares: int
     entry_date: date
     entry_price: float
+    entry_cost: float
+    initial_stop: float
     stop_price: float
     highest_close: float
+    last_price: float
     chain: str | None = None
     holding_days: int = 0
+
+    @property
+    def market_value(self) -> float:
+        return self.shares * self.last_price
 
 
 @dataclass(frozen=True)
@@ -79,6 +88,7 @@ class Trade:
     exit_price: float
     exit_reason: ExitReason
     cost: float
+    holding_days: int
 
     @property
     def pnl(self) -> float:
@@ -92,3 +102,16 @@ class NewsItem:
     title: str
     source: str
     url: str = ""
+
+
+@dataclass
+class MarketData:
+    """單一市場回測所需的全部資料，皆已對齊到該市場的交易日曆。"""
+
+    market: Market
+    calendar: pd.DatetimeIndex
+    bars: dict[str, pd.DataFrame]  # 標的 → 日 K + 指標 + 型態布林欄
+    regime: pd.Series  # 日期 → Regime
+    chain: dict[str, pd.Series]  # 標的 → 所屬產業鏈強度（取最大）
+    primary_chain: dict[str, str | None]
+    benchmark: pd.Series  # 基準收盤價

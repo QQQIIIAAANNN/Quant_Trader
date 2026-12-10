@@ -1,4 +1,4 @@
-"""停損更新與出場判斷。"""
+"""停損更新與出場判斷。皆以收盤價判斷，次一交易日開盤執行。"""
 
 import pandas as pd
 
@@ -9,11 +9,26 @@ def initial_stop(entry_price: float, atr: float, params: dict) -> float:
     return entry_price - params["initial_stop_atr"] * atr
 
 
-def update_stop(position: Position, bar: pd.Series, regime: Regime, params: dict) -> float:
-    """依最高收盤與 ATR 計算移動停損；只上調不下調。"""
-    raise NotImplementedError("T09")
+def update_stop(position: Position, atr: float, regime: Regime, params: dict) -> float:
+    """最高收盤 − N×ATR（RISK_OFF 時收緊）；只上調不下調。"""
+    multiple = params["trailing_stop_atr_risk_off"] if regime is Regime.RISK_OFF else params["trailing_stop_atr"]
+    if pd.isna(atr):
+        return position.stop_price
+    return max(position.stop_price, position.highest_close - multiple * atr)
 
 
 def exit_reason(position: Position, recent: pd.DataFrame, params: dict) -> ExitReason | None:
-    """recent：含指標欄位、截至今日的近期日 K。未觸發則回傳 None。"""
-    raise NotImplementedError("T09")
+    """recent：含 close、ma_short、截至今日的近期日 K。未觸發則回傳 None。"""
+    close = recent["close"].iloc[-1]
+    if close <= position.stop_price:
+        raised = position.stop_price > position.initial_stop
+        return ExitReason.TRAILING_STOP if raised else ExitReason.INITIAL_STOP
+
+    days = params["trend_break_days"]
+    tail = recent.tail(days)
+    if len(tail) == days and (tail["close"] < tail["ma_short"]).all():
+        return ExitReason.TREND_BREAK
+
+    if position.holding_days >= params["max_holding_days"]:
+        return ExitReason.TIME_STOP
+    return None

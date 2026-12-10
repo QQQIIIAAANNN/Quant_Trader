@@ -4,8 +4,9 @@
 
 - 策略規則：[docs/strategy.md](docs/strategy.md)
 - 實作任務：[docs/tasks.md](docs/tasks.md)
-- 參數：`config/settings.yaml`
-- 股票池與產業鏈：`config/universe.yaml`
+- ETF 基準回測：[docs/backtest_etf_baseline.md](docs/backtest_etf_baseline.md)
+- 參數：`config/settings.yaml`（ETF 覆寫 `config/settings_etf.yaml`）
+- 股票池：`config/universe.yaml`（個股）、`config/universe_etf.yaml`（市值型 ETF）
 
 ## 結構
 
@@ -17,8 +18,8 @@ src/quant_trader/
   config.py        設定載入
   data/            行情、總經、籌碼、新聞、快取
   signals/         L1 總經環境、L2 產業鏈、L3 技術、L4 籌碼、L5 消息
-  strategy/        評分、部位大小、出場規則
-  backtest/        回測引擎、交易成本、績效
+  strategy/        候選篩選、評分、部位大小、出場規則、盤後掃描
+  backtest/        資料組裝、回測引擎、交易成本、績效、報表
   execution/       券商介面
   cli.py           fetch / backtest / scan
 tests/
@@ -30,4 +31,12 @@ tests/
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest
+
+python -m quant_trader.cli backtest --period all   # is | oos | all，預設 --profile etf
+python -m quant_trader.cli --profile stocks backtest --period is
+python -m quant_trader.cli scan                    # 盤後候選標的
 ```
+
+報表輸出到 `reports/`，資料快取在 `data/cache/`（兩者皆不進版控）。
+
+需要連線的網域：`query1.finance.yahoo.com`、`query2.finance.yahoo.com`、`fc.yahoo.com`、`fred.stlouisfed.org`。
