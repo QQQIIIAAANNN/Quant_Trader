@@ -36,6 +36,23 @@ def normalize_ohlcv(raw: pd.DataFrame) -> pd.DataFrame:
     return frame[~frame.index.duplicated(keep="last")].sort_index()
 
 
+def repair_invalid_prices(ohlcv: pd.DataFrame) -> pd.DataFrame:
+    """開、高、低價非正數時以收盤價代替，並讓高低價包住開收盤。
+
+    例：Yahoo 的 0050.TW 在 2010～2017 年間有開盤價為 0 的日子。
+    """
+    frame = ohlcv[ohlcv["close"] > 0].copy()
+    for column in ("open", "high", "low"):
+        frame[column] = frame[column].where(frame[column] > 0, frame["close"])
+    frame["high"] = frame[["open", "high", "close"]].max(axis=1)
+    frame["low"] = frame[["open", "low", "close"]].min(axis=1)
+    return frame
+
+
+def clean_ohlcv(ohlcv: pd.DataFrame) -> pd.DataFrame:
+    return repair_split_gaps(repair_invalid_prices(ohlcv))
+
+
 def repair_split_gaps(ohlcv: pd.DataFrame) -> pd.DataFrame:
     """把漏調拆股造成的跳空之前的價格按倍數還原。
 
@@ -56,9 +73,9 @@ def repair_split_gaps(ohlcv: pd.DataFrame) -> pd.DataFrame:
 
 
 def fetch_many(tickers: list[str], start: date, end: date, cache_dir: Path) -> dict[str, pd.DataFrame]:
-    """批次抓取，經由 store.cached 快取原始資料，讀出時修正漏調的拆股。"""
+    """批次抓取，經由 store.cached 快取原始資料，讀出時清理異常價格與漏調的拆股。"""
     return {
-        ticker: repair_split_gaps(
+        ticker: clean_ohlcv(
             cached(f"ohlcv_{ticker}_{start}_{end}", lambda t=ticker: fetch_ohlcv(t, start, end), cache_dir)
         )
         for ticker in dict.fromkeys(tickers)

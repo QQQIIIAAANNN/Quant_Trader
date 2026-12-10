@@ -24,11 +24,12 @@ def exit_reason(position: Position, recent: pd.DataFrame, params: dict) -> ExitR
         raised = position.stop_price > position.initial_stop
         return ExitReason.TRAILING_STOP if raised else ExitReason.INITIAL_STOP
 
-    days = params["trend_break_days"]
-    tail = recent.tail(days)
-    if len(tail) == days and (tail["close"] < tail["ma_short"]).all():
+    days = params["trend_break_days"]  # None：停用
+    tail = recent.tail(days or 0)
+    if days and len(tail) == days and (tail["close"] < tail["ma_short"]).all():
         return ExitReason.TREND_BREAK
 
-    if position.holding_days >= params["max_holding_days"]:
+    max_days = params["max_holding_days"]  # None：停用
+    if max_days and position.holding_days >= max_days:
         return ExitReason.TIME_STOP
     return None

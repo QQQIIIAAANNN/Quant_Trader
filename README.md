@@ -4,7 +4,7 @@
 
 - 策略規則：[docs/strategy.md](docs/strategy.md)
 - 實作任務：[docs/tasks.md](docs/tasks.md)
-- ETF 基準回測：[docs/backtest_etf_baseline.md](docs/backtest_etf_baseline.md)
+- ETF 回測結果：[docs/backtest_etf.md](docs/backtest_etf.md)
 - 參數：`config/settings.yaml`（ETF 覆寫 `config/settings_etf.yaml`）
 - 股票池：`config/universe.yaml`（個股）、`config/universe_etf.yaml`（市值型 ETF）
 
@@ -35,6 +35,7 @@ pytest
 python -m quant_trader.cli backtest --period all   # is | oos | all，預設 --profile etf
 python -m quant_trader.cli --profile stocks backtest --period is
 python -m quant_trader.cli scan                    # 盤後候選標的
+python -m quant_trader.cli sweep --period is       # 參數掃描（config/sweep_<profile>.yaml）
 ```
 
 報表輸出到 `reports/`，資料快取在 `data/cache/`（兩者皆不進版控）。

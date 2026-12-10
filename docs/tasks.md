@@ -26,12 +26,12 @@
 | T12 | `backtest/dataset.py`、`backtest/engine.py` | 資料組裝；逐日回測（台美帳戶分開） |
 | T13 | `cli.py`、`backtest/report.py` | `fetch`、`backtest`、`scan`；Markdown 與 CSV 報表 |
 | T17 | `strategy/scan.py` | 盤後候選、建議股數、停損價 |
+| T19 | `backtest/sweep.py`、`config/sweep_etf.yaml` | 參數掃描；ETF 出場參數調校（[backtest_etf.md](backtest_etf.md)） |
 
 ## 下一步
 
 | ID | 狀態 | 檔案 | 內容 | 驗收 |
 |---|---|---|---|---|
-| T19 | 待辦 | `config/settings_etf.yaml` | ETF 出場參數調校，只用樣本內資料（見 [backtest_etf_baseline.md](backtest_etf_baseline.md)） | 樣本內改善後，樣本外 Sharpe 衰退 < 50% |
 | T14 | 待辦 | `data/chips.py`、`signals/chips.py` | FinMind 三大法人買賣超；籌碼分數 | 分數符合 strategy.md L4；需開放 `api.finmindtrade.com` |
 | T15 | 待辦 | `data/news.py` | 公開資訊觀測站重大訊息、SEC 8-K、RSS → `NewsItem` | 時間戳統一為台北時間 |
 | T16 | 待辦 | `signals/sentiment.py` | LLM 結構化打分並落地存檔；否決規則 | 回測只讀存檔；收盤後新聞歸到下一交易日 |

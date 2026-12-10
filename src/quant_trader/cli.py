@@ -8,7 +8,8 @@ import pandas as pd
 from quant_trader.backtest.dataset import load_dataset
 from quant_trader.backtest.engine import run_backtest
 from quant_trader.backtest.report import summary_markdown, write_report
-from quant_trader.config import load_profile, resolve_path
+from quant_trader.backtest.sweep import run_sweep
+from quant_trader.config import CONFIG_DIR, load_profile, load_yaml, resolve_path
 from quant_trader.strategy.scan import scan_market
 
 
@@ -20,10 +21,13 @@ def main(argv: list[str] | None = None) -> None:
     backtest = commands.add_parser("backtest", help="執行回測")
     backtest.add_argument("--period", choices=["is", "oos", "all"], default="all")
     commands.add_parser("scan", help="盤後掃描候選標的")
+    sweep = commands.add_parser("sweep", help="參數掃描（讀取 config/sweep_<profile>.yaml）")
+    sweep.add_argument("--period", choices=["is", "oos", "all"], default="is")
 
     args = parser.parse_args(argv)
     settings, universe = load_profile(args.profile)
-    {"fetch": fetch, "backtest": backtest_command, "scan": scan}[args.command](args, settings, universe)
+    commands_by_name = {"fetch": fetch, "backtest": backtest_command, "scan": scan, "sweep": sweep_command}
+    commands_by_name[args.command](args, settings, universe)
 
 
 def fetch(args, settings: dict, universe: dict) -> None:
@@ -50,6 +54,19 @@ def scan(args, settings: dict, universe: dict) -> None:
         print(f"\n[{market.value}] {day} {data.regime.iloc[-1].value}")
         print(table.to_string(index=False) if not table.empty else "無候選標的")
         table.to_csv(out_dir / f"scan_{market.value.lower()}_{day}.csv", index=False)
+
+
+def sweep_command(args, settings: dict, universe: dict) -> None:
+    start, end = period_range(settings["backtest"], args.period)
+    grid = load_yaml(CONFIG_DIR / f"sweep_{args.profile}.yaml")
+    dataset = load_dataset(settings, universe, end)
+    table = run_sweep(dataset, settings, grid, pd.Timestamp(start), pd.Timestamp(end))
+    out_dir = resolve_path(settings["data"]["reports_dir"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"sweep_{args.profile}_{args.period}.csv"
+    table.to_csv(path, index=False)
+    print(table.head(10).round(3).to_string(index=False))
+    print(f"完整結果：{path}")
 
 
 def period_range(params: dict, period: str) -> tuple[date, date]:

@@ -10,6 +10,7 @@ from conftest import make_ohlcv
 from quant_trader.backtest.costs import trade_cost
 from quant_trader.backtest.dataset import build_market_data
 from quant_trader.backtest.engine import simulate
+from quant_trader.backtest.sweep import apply_overrides, expand_grid, run_sweep
 from quant_trader.backtest.metrics import buy_and_hold, max_drawdown, summarize
 from quant_trader.models import ExitReason, Market, Regime, Side, Trade
 
@@ -89,3 +90,21 @@ def test_risk_off_blocks_new_entries(synthetic_data):
     risk_off = pd.Series(Regime.RISK_OFF, index=data.calendar, dtype=object)
     result = simulate(replace(data, regime=risk_off), settings, data.calendar[210], data.calendar[-1], 100_000)
     assert not result.trades and math.isclose(result.equity.iloc[-1], 100_000)
+
+
+def test_expand_grid_and_overrides(etf_profile):
+    combos = expand_grid({"risk.a": [1, 2], "risk.b": [None]})
+    assert combos == [{"risk.a": 1, "risk.b": None}, {"risk.a": 2, "risk.b": None}]
+    with pytest.raises(ValueError):
+        expand_grid({"technical.ma_short": [10]})
+    merged = apply_overrides(etf_profile[0], {"risk.max_holding_days": None})
+    assert merged["risk"]["max_holding_days"] is None
+    assert merged["risk"]["initial_stop_atr"] == etf_profile[0]["risk"]["initial_stop_atr"]
+
+
+def test_run_sweep_ranks_by_mean_sharpe(synthetic_data):
+    dataset, settings = synthetic_data
+    calendar = dataset[Market.US].calendar
+    table = run_sweep(dataset, settings, {"risk.trend_break_days": [2, None]}, calendar[210], calendar[-1])
+    assert len(table) == 2
+    assert table["mean_sharpe"].is_monotonic_decreasing

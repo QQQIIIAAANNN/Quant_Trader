@@ -1,10 +1,15 @@
 # ETF 回測：只覆寫與個股不同的參數，其餘沿用 settings.yaml
+# 出場參數由 T19 樣本內掃描選出（config/sweep_etf.yaml，見 docs/backtest_etf.md）
 
 risk:
   risk_per_trade: 0.02
-  max_position_pct: 0.5
+  max_position_pct: 1.0
   max_positions: 2
   max_per_chain: 2
+  initial_stop_atr: 3.0
+  trailing_stop_atr: 4.0
+  trend_break_days: null
+  max_holding_days: 40
 
 backtest:
   in_sample: ["2010-01-01", "2017-12-31"]

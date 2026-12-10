@@ -1,7 +1,7 @@
 import pandas as pd
 
 from quant_trader.data.macro import parse_fred_csv
-from quant_trader.data.market import normalize_ohlcv, repair_split_gaps
+from quant_trader.data.market import normalize_ohlcv, repair_invalid_prices, repair_split_gaps
 from conftest import make_ohlcv
 from quant_trader.data.store import cached
 
@@ -47,3 +47,12 @@ def test_repair_split_gaps_rescales_history_before_gap():
 def test_repair_split_gaps_keeps_real_crash():
     bars = make_ohlcv([100.0, 55.0, 54.0])  # -45%，非整數倍
     assert repair_split_gaps(bars)["close"].tolist() == [100.0, 55.0, 54.0]
+
+
+def test_repair_invalid_prices():
+    bars = make_ohlcv([10.0, 11.0, 12.0])
+    bars.loc[bars.index[1], ["open", "low"]] = 0.0
+    bars.loc[bars.index[2], "high"] = 11.5  # 低於收盤
+    repaired = repair_invalid_prices(bars)
+    assert repaired.loc[bars.index[1], "open"] == 11.0 and repaired.loc[bars.index[1], "low"] == 11.0
+    assert repaired.loc[bars.index[2], "high"] == 12.0

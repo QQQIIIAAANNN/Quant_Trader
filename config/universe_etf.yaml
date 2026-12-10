@@ -15,4 +15,5 @@ chains:
   tw_market:
     name: 台股大盤（美股大型股帶動）
     leaders: [SPY, QQQ]
-    tw_followers: ["0050.TW", "006208.TW"]
+    # 006208 與 0050 追蹤同一指數，但 2018 年前流動性極差（大量零成交量日），不納入
+    tw_followers: ["0050.TW"]

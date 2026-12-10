@@ -3,6 +3,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
+from quant_trader.config import load_profile
 from quant_trader.models import ExitReason, Market, Position, Regime
 from quant_trader.strategy.rules import exit_reason, initial_stop, update_stop
 from quant_trader.strategy.scoring import rank_candidates
@@ -10,8 +11,9 @@ from quant_trader.strategy.sizing import has_slot, position_size
 
 
 @pytest.fixture
-def risk(etf_profile):
-    return {**etf_profile[0]["risk"], "risk_per_trade": 0.01, "max_position_pct": 0.15}
+def risk():
+    """基準（個股）設定：初始停損 2×ATR、移動停損 3×ATR、趨勢破壞 2 日。"""
+    return load_profile("stocks")[0]["risk"]
 
 
 def _position(**overrides) -> Position:
@@ -61,3 +63,9 @@ def test_exit_reasons(risk):
     old = _position(holding_days=risk["max_holding_days"])
     assert exit_reason(old, _recent([110, 111], [100, 100]), risk) is ExitReason.TIME_STOP
     assert exit_reason(_position(), _recent([110, 111], [100, 100]), risk) is None
+
+
+def test_disabled_rules_never_fire(risk):
+    disabled = {**risk, "trend_break_days": None, "max_holding_days": None}
+    old = _position(holding_days=1000)
+    assert exit_reason(old, _recent([99, 98], [100, 100]), disabled) is None

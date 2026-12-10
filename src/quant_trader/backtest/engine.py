@@ -167,7 +167,7 @@ def _review_positions(
             continue
         position.last_price = float(row["close"])
         position.holding_days += 1
-        reason = exit_reason(position, bars.loc[:day].tail(risk["trend_break_days"]), risk)
+        reason = exit_reason(position, bars.loc[:day].tail(risk["trend_break_days"] or 1), risk)
         if reason:
             exits[ticker] = reason
             continue

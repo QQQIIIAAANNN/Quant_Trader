@@ -15,8 +15,9 @@ def test_etf_profile_overrides_only_given_keys():
     stocks, _ = load_profile("stocks")
     etf, universe = load_profile("etf")
     assert etf["risk"]["max_positions"] == 2
-    assert etf["risk"]["initial_stop_atr"] == stocks["risk"]["initial_stop_atr"]
-    assert set(tradable_tickers(universe)) == {"SPY", "QQQ", "0050.TW", "006208.TW"}
+    assert etf["risk"]["trailing_stop_atr_risk_off"] == stocks["risk"]["trailing_stop_atr_risk_off"]
+    assert etf["technical"] == stocks["technical"]
+    assert set(tradable_tickers(universe)) == {"SPY", "QQQ", "0050.TW"}
 
 
 def test_score_weights_sum_to_one():
