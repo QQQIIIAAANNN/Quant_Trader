@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from quant_trader.backtest.engine import BacktestResult
+from quant_trader.backtest.html_report import write_html_report
 
 METRIC_FORMATS = {
     "cagr": ("年化報酬", "{:.2%}"),
@@ -37,7 +38,8 @@ def summary_markdown(result: BacktestResult, title: str) -> str:
     return "\n".join(lines)
 
 
-def write_report(result: BacktestResult, out_dir: Path, name: str) -> Path:
+def write_report(result: BacktestResult, out_dir: Path, name: str, benchmarks: dict[str, str]) -> Path:
+    """輸出 CSV、Markdown 摘要與 HTML 報表，回傳 HTML 路徑。"""
     out_dir.mkdir(parents=True, exist_ok=True)
     for market, account in result.accounts.items():
         prefix = out_dir / f"{name}_{market.value.lower()}"
@@ -51,9 +53,8 @@ def write_report(result: BacktestResult, out_dir: Path, name: str) -> Path:
         trades = pd.DataFrame([asdict(t) | {"pnl": t.pnl} for t in account.trades])
         trades.to_csv(f"{prefix}_trades.csv", index=False)
 
-    summary = out_dir / f"{name}_summary.md"
-    summary.write_text(summary_markdown(result, name), encoding="utf-8")
-    return summary
+    (out_dir / f"{name}_summary.md").write_text(summary_markdown(result, name), encoding="utf-8")
+    return write_html_report(result, out_dir / f"{name}.html", f"回測報表：{name}", benchmarks)
 
 
 def _format(value: float, pattern: str) -> str:

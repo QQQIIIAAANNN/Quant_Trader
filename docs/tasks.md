@@ -26,6 +26,8 @@
 | T12 | `backtest/dataset.py`、`backtest/engine.py` | 資料組裝；逐日回測（台美帳戶分開） |
 | T13 | `cli.py`、`backtest/report.py` | `fetch`、`backtest`、`scan`；Markdown 與 CSV 報表 |
 | T17 | `strategy/scan.py` | 盤後候選、建議股數、停損價 |
+| T20 | `backtest/engine.py`、`execution/paper.py` | 回測與模擬交易共用 `step_day`；模擬帳戶存檔接續 |
+| T21 | `backtest/html_report.py`、`report_template.html` | 互動 HTML 報表：淨值、回撤、持股比例、交易明細 |
 | T19 | `backtest/sweep.py`、`config/sweep_etf.yaml` | 參數掃描；ETF 出場參數調校（[backtest_etf.md](backtest_etf.md)） |
 
 ## 下一步
@@ -35,4 +37,4 @@
 | T14 | 待辦 | `data/chips.py`、`signals/chips.py` | FinMind 三大法人買賣超；籌碼分數 | 分數符合 strategy.md L4；需開放 `api.finmindtrade.com` |
 | T15 | 待辦 | `data/news.py` | 公開資訊觀測站重大訊息、SEC 8-K、RSS → `NewsItem` | 時間戳統一為台北時間 |
 | T16 | 待辦 | `signals/sentiment.py` | LLM 結構化打分並落地存檔；否決規則 | 回測只讀存檔；收盤後新聞歸到下一交易日 |
-| T18 | 待辦 | `execution/` | `PaperBroker`、`ShioajiBroker`、`AlpacaBroker` | 模擬盤下單、查詢持倉成功 |
+| T18 | 待辦 | `execution/` | `ShioajiBroker`、`AlpacaBroker`：把模擬交易排定的訂單送到券商 | 券商模擬環境下單、查詢持倉成功 |

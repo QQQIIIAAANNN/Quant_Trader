@@ -48,7 +48,8 @@ def backtest_command(args, settings: dict, universe: dict) -> None:
     start, end = period_range(settings["backtest"], args.period)
     result = run_backtest(settings, universe, start, end)
     name = f"{args.profile}_{args.period}"
-    path = write_report(result, resolve_path(settings["data"]["reports_dir"]), name)
+    reports_dir = resolve_path(settings["data"]["reports_dir"])
+    path = write_report(result, reports_dir, name, settings["backtest"]["benchmarks"])
     print(summary_markdown(result, name))
     print(f"報表：{path}")
 

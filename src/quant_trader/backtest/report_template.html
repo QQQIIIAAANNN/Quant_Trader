@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10);
+  --series-1: #257de0;
+  --series-2: #f47230;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --series-1: #338ced;
+    --series-2: #e76624;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface-1: #191919;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255, 255, 255, 0.10);
+  --series-1: #338ced;
+  --series-2: #e76624;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  min-height: 100vh;
+  background: var(--page);
+  color: var(--text-primary);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  padding: 24px;
+}
+.page { max-width: 1080px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 0; font-weight: 600; }
+.subtitle { color: var(--text-secondary); margin: 4px 0 24px; }
+.tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.tabs button {
+  font: inherit; padding: 6px 16px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+}
+.tabs button[aria-selected="true"] { color: var(--text-primary); font-weight: 600; border-color: var(--axis); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, figure {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; margin: 0;
+}
+.tile { padding: 14px 16px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 26px; font-weight: 600; margin-top: 2px; }
+.tile .compare { color: var(--text-secondary); font-size: 13px; }
+figure { padding: 16px 16px 12px; margin-bottom: 16px; }
+figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+figcaption .title { font-weight: 600; }
+.legend { display: flex; gap: 16px; color: var(--text-secondary); font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key { width: 14px; height: 2px; border-radius: 1px; display: inline-block; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart svg:focus { outline: none; }
+.chart svg:focus-visible { outline: 2px solid var(--axis); outline-offset: 4px; border-radius: 4px; }
+.tick { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.end-label { fill: var(--text-primary); font-size: 12px; }
+.tooltip {
+  position: absolute; pointer-events: none; display: none; min-width: 140px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); font-size: 12px;
+}
+.tooltip .date { color: var(--text-secondary); margin-bottom: 4px; }
+.tooltip .row { display: flex; align-items: center; gap: 8px; }
+.tooltip .row strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+.tooltip .row .name { color: var(--text-secondary); }
+.toggle {
+  font: inherit; font-size: 12px; color: var(--text-secondary); background: none;
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; cursor: pointer;
+}
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+th { color: var(--text-secondary); font-weight: 500; }
+th:first-child, td:first-child { text-align: left; }
+.table-view { max-height: 360px; overflow: auto; margin-top: 8px; }
+.caveat { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <div class="page">
+    <h1 id="title"></h1>
+    <p class="subtitle" id="subtitle"></p>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <main id="market"></main>
+  </div>
+</div>
+<script type="application/json" id="report-data">__REPORT_DATA__</script>
+<script>
+"use strict";
+const REPORT = JSON.parse(document.getElementById("report-data").textContent);
+const EXIT_REASONS = {
+  INITIAL_STOP: "初始停損", TRAILING_STOP: "移動停損", TREND_BREAK: "趨勢破壞", TIME_STOP: "時間停損",
+};
+const SERIES = [
+  { key: "strategy", name: "策略", color: "var(--series-1)" },
+  { key: "hold", name: "買進持有", color: "var(--series-2)" },
+];
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const fmt = {
+  pct: (v, digits = 1) => v == null ? "-" : `${(v * 100).toFixed(digits)}%`,
+  num: (v, digits = 2) => v == null ? "-" : v.toFixed(digits),
+  money: (v) => v == null ? "-" : Math.round(v).toLocaleString("en-US"),
+  compact: (v) => {
+    const a = Math.abs(v);
+    if (a >= 1e6) return `${+(v / 1e6).toFixed(1)}M`;
+    if (a >= 1e4) return `${+(v / 1e3).toFixed(0)}K`;
+    return Math.round(v).toLocaleString("en-US");
+  },
+};
+
+function el(tag, attrs = {}, text) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function svgEl(tag, attrs = {}, text) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function niceTicks(min, max, count) {
+  const span = max - min || Math.abs(max) || 1;
+  const raw = span / count;
+  const power = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= raw);
+  const ticks = [];
+  for (let v = Math.floor(min / step) * step; v <= max + step * 1e-9; v += step) ticks.push(+v.toFixed(10));
+  return ticks;
+}
+
+/** 單一 y 軸折線圖：十字線 + 提示框 + 末端標籤 + 表格檢視。 */
+function lineChart(figure, { title, dates, series, height, format, domain, area, caveat }) {
+  const caption = el("figcaption");
+  caption.append(el("span", { class: "title" }, title));
+  const right = el("div", { class: "legend" });
+  if (series.length > 1) {
+    for (const s of series) {
+      const item = el("span");
+      const key = el("i", { class: "key" });
+      key.style.background = s.color;
+      item.append(key, document.createTextNode(s.name));
+      right.append(item);
+    }
+  }
+  const toggle = el("button", { class: "toggle", type: "button", "aria-expanded": "false" }, "表格");
+  right.append(toggle);
+  caption.append(right);
+
+  const chart = el("div", { class: "chart" });
+  const tooltip = el("div", { class: "tooltip", role: "status" });
+  chart.append(tooltip);
+  const tableView = el("div", { class: "table-view" });
+  tableView.hidden = true;
+  figure.append(caption, chart);
+  if (caveat) figure.append(el("div", { class: "caveat" }, caveat));
+  figure.append(tableView);
+
+  toggle.addEventListener("click", () => {
+    tableView.hidden = !tableView.hidden;
+    toggle.setAttribute("aria-expanded", String(!tableView.hidden));
+    if (!tableView.hidden && !tableView.firstChild) tableView.append(yearlyTable(dates, series, format));
+  });
+
+  const draw = () => {
+    chart.querySelector("svg")?.remove();
+    const width = chart.clientWidth;
+    const margin = { top: 8, right: series.length > 1 ? 72 : 16, bottom: 24, left: 52 };
+    const plotW = width - margin.left - margin.right;
+    const plotH = height - margin.top - margin.bottom;
+    const values = series.flatMap((s) => s.values).filter((v) => v != null);
+    const [lo, hi] = domain || [Math.min(...values), Math.max(...values)];
+    const ticks = niceTicks(lo, hi, 4);
+    const yMin = Math.min(lo, ticks[0]);
+    const yMax = Math.max(hi, ticks[ticks.length - 1]);
+    const x = (i) => margin.left + (i / (dates.length - 1)) * plotW;
+    const y = (v) => margin.top + (1 - (v - yMin) / (yMax - yMin || 1)) * plotH;
+
+    const svg = svgEl("svg", {
+      viewBox: `0 0 ${width} ${height}`, height, tabindex: "0", role: "img", "aria-label": title,
+    });
+    for (const t of ticks) {
+      svg.append(svgEl("line", { x1: margin.left, x2: width - margin.right, y1: y(t), y2: y(t), stroke: "var(--grid)" }));
+      svg.append(svgEl("text", { x: margin.left - 8, y: y(t) + 4, "text-anchor": "end", class: "tick" }, format.axis(t)));
+    }
+    let lastYear = null;
+    const yearStep = Math.max(1, Math.ceil((dates.length / 52) / Math.max(1, plotW / 70)));
+    dates.forEach((d, i) => {
+      const year = +d.slice(0, 4);
+      if (year !== lastYear) {
+        if (lastYear !== null && year % yearStep === 0) {
+          svg.append(svgEl("text", { x: x(i), y: height - 6, "text-anchor": "middle", class: "tick" }, String(year)));
+        }
+        lastYear = year;
+      }
+    });
+    svg.append(svgEl("line", {
+      x1: margin.left, x2: width - margin.right, y1: margin.top + plotH, y2: margin.top + plotH, stroke: "var(--axis)",
+    }));
+
+    const pathOf = (vals) => vals.map((v, i) => (v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`))
+      .filter(Boolean).join("L");
+    for (const s of [...series].reverse()) {
+      if (area && s === series[0]) {
+        const base = y(Math.max(yMin, Math.min(0, yMax)));
+        svg.append(svgEl("path", {
+          d: `M${x(0)},${base}L${pathOf(s.values)}L${x(dates.length - 1)},${base}Z`, fill: s.color, "fill-opacity": "0.1",
+        }));
+      }
+      svg.append(svgEl("path", {
+        d: `M${pathOf(s.values)}`, fill: "none", stroke: s.color, "stroke-width": 2,
+        "stroke-linejoin": "round", "stroke-linecap": "round",
+      }));
+    }
+    if (series.length > 1) {
+      const ends = series.map((s) => ({ s, v: s.values[s.values.length - 1] }));
+      const ys = ends.map((e) => y(e.v));
+      const apart = Math.abs(ys[0] - ys[1]) >= 16;
+      ends.forEach((e, i) => {
+        if (!apart && i > 0) return;
+        svg.append(svgEl("text", { x: width - margin.right + 8, y: ys[i] + 4, class: "end-label" },
+          apart ? e.s.name : `${ends.map((n) => n.s.name).join(" / ")}`));
+      });
+    }
+
+    const cross = svgEl("line", { y1: margin.top, y2: margin.top + plotH, stroke: "var(--axis)", visibility: "hidden" });
+    const dots = series.map((s) => svgEl("circle", {
+      r: 4, fill: s.color, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden",
+    }));
+    svg.append(cross, ...dots);
+    chart.prepend(svg);
+
+    let current = dates.length - 1;
+    const show = (i) => {
+      current = Math.max(0, Math.min(dates.length - 1, i));
+      cross.setAttribute("x1", x(current));
+      cross.setAttribute("x2", x(current));
+      cross.setAttribute("visibility", "visible");
+      series.forEach((s, k) => {
+        const v = s.values[current];
+        dots[k].setAttribute("visibility", v == null ? "hidden" : "visible");
+        if (v != null) { dots[k].setAttribute("cx", x(current)); dots[k].setAttribute("cy", y(v)); }
+      });
+      tooltip.replaceChildren(el("div", { class: "date" }, dates[current]));
+      for (const s of series) {
+        const row = el("div", { class: "row" });
+        const key = el("i", { class: "key" });
+        key.style.background = s.color;
+        row.append(key, el("strong", {}, format.value(s.values[current])), el("span", { class: "name" }, s.name));
+        tooltip.append(row);
+      }
+      tooltip.style.display = "block";
+      const left = x(current) + 12;
+      tooltip.style.left = `${left + tooltip.offsetWidth > width ? x(current) - tooltip.offsetWidth - 12 : left}px`;
+      tooltip.style.top = `${margin.top}px`;
+    };
+    const hide = () => {
+      cross.setAttribute("visibility", "hidden");
+      dots.forEach((d) => d.setAttribute("visibility", "hidden"));
+      tooltip.style.display = "none";
+    };
+    svg.addEventListener("pointermove", (event) => {
+      const box = svg.getBoundingClientRect();
+      const px = (event.clientX - box.left) * (width / box.width);
+      show(Math.round(((px - margin.left) / plotW) * (dates.length - 1)));
+    });
+    svg.addEventListener("pointerleave", hide);
+    svg.addEventListener("focus", () => show(current));
+    svg.addEventListener("blur", hide);
+    svg.addEventListener("keydown", (event) => {
+      const moves = { ArrowLeft: -1, ArrowRight: 1, PageDown: -13, PageUp: 13 };
+      if (event.key in moves) { event.preventDefault(); show(current + moves[event.key]); }
+    });
+  };
+  draw();
+  new ResizeObserver(draw).observe(chart);
+}
+
+function yearlyTable(dates, series, format) {
+  const table = el("table");
+  const head = el("tr");
+  head.append(el("th", {}, "年底"), ...series.map((s) => el("th", {}, s.name)));
+  table.append(head);
+  dates.forEach((d, i) => {
+    const isYearEnd = i === dates.length - 1 || dates[i + 1].slice(0, 4) !== d.slice(0, 4);
+    if (!isYearEnd) return;
+    const row = el("tr");
+    row.append(el("td", {}, d), ...series.map((s) => el("td", {}, format.value(s.values[i]))));
+    table.append(row);
+  });
+  return table;
+}
+
+function tile(label, value, compare) {
+  const box = el("div", { class: "tile" });
+  box.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "compare" }, compare));
+  return box;
+}
+
+function tradesTable(trades, currency) {
+  const table = el("table");
+  const head = el("tr");
+  for (const h of ["標的", "進場日", "出場日", "股數", "進場價", "出場價", "報酬", `損益（${currency}）`, "持有天數", "出場原因"]) {
+    head.append(el("th", {}, h));
+  }
+  table.append(head);
+  for (const t of [...trades].reverse()) {
+    const row = el("tr");
+    row.append(
+      el("td", {}, t.ticker), el("td", {}, t.entry_date), el("td", {}, t.exit_date),
+      el("td", {}, t.shares.toLocaleString("en-US")), el("td", {}, fmt.num(t.entry_price)),
+      el("td", {}, fmt.num(t.exit_price)), el("td", {}, fmt.pct(t.return)),
+      el("td", {}, fmt.money(t.pnl)), el("td", {}, String(t.holding_days)),
+      el("td", {}, EXIT_REASONS[t.exit_reason] || t.exit_reason),
+    );
+    table.append(row);
+  }
+  return table;
+}
+
+function renderMarket(m) {
+  const root = document.getElementById("market");
+  root.replaceChildren();
+  const s = m.metrics, h = m.hold_metrics;
+  const tiles = el("div", { class: "tiles" });
+  tiles.append(
+    tile("年化報酬", fmt.pct(s.cagr), `買進持有 ${fmt.pct(h.cagr)}`),
+    tile("最大回撤", fmt.pct(s.max_drawdown), `買進持有 ${fmt.pct(h.max_drawdown)}`),
+    tile("Sharpe", fmt.num(s.sharpe), `買進持有 ${fmt.num(h.sharpe)}`),
+    tile("平均持股", fmt.pct(s.avg_exposure, 0), `${s.trade_count} 筆交易・勝率 ${fmt.pct(s.win_rate, 0)}`),
+  );
+  root.append(tiles);
+
+  const pick = (keys) => SERIES.map((ser, i) => ({ ...ser, values: m[keys[i]] }));
+  const equity = el("figure");
+  root.append(equity);
+  lineChart(equity, {
+    title: `淨值（${m.currency}）`, dates: m.dates, series: pick(["strategy", "hold"]), height: 260,
+    format: { axis: fmt.compact, value: fmt.money },
+    caveat: `${m.benchmark} 買進持有，期初資金相同；週線取樣`,
+  });
+
+  const drawdown = el("figure");
+  root.append(drawdown);
+  lineChart(drawdown, {
+    title: "回撤", dates: m.dates, series: pick(["drawdown_strategy", "drawdown_hold"]), height: 180,
+    format: { axis: (v) => fmt.pct(v, 0), value: (v) => fmt.pct(v) }, area: true,
+  });
+
+  const exposure = el("figure");
+  root.append(exposure);
+  lineChart(exposure, {
+    title: "策略持股比例", dates: m.dates, height: 140, area: true, domain: [0, 1],
+    series: [{ key: "exposure", name: "持股比例", color: "var(--series-1)", values: m.exposure }],
+    format: { axis: (v) => fmt.pct(v, 0), value: (v) => fmt.pct(v, 0) },
+  });
+
+  const trades = el("figure");
+  const caption = el("figcaption");
+  caption.append(el("span", { class: "title" }, `交易明細（${m.trades.length} 筆）`));
+  const list = el("div", { class: "table-view" });
+  list.append(tradesTable(m.trades, m.currency));
+  trades.append(caption, list);
+  root.append(trades);
+}
+
+document.getElementById("title").textContent = REPORT.title;
+document.getElementById("subtitle").textContent = REPORT.subtitle;
+const tabs = document.getElementById("tabs");
+REPORT.markets.forEach((m, i) => {
+  const button = el("button", { role: "tab", type: "button", "aria-selected": String(i === 0) }, m.name);
+  button.addEventListener("click", () => {
+    tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b === button)));
+    renderMarket(m);
+  });
+  tabs.append(button);
+});
+renderMarket(REPORT.markets[0]);
+</script>
+</body>
+</html>
