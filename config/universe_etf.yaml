@@ -17,3 +17,9 @@ chains:
     leaders: [SPY, QQQ]
     # 006208 與 0050 追蹤同一指數，但 2018 年前流動性極差（大量零成交量日），不納入
     tw_followers: ["0050.TW"]
+
+# Google 新聞搜尋關鍵字（未列出的用代號）
+news_queries:
+  "0050.TW": 元大台灣50
+  SPY: "S&P 500"
+  QQQ: "Nasdaq 100"

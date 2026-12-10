@@ -28,3 +28,24 @@ chains:
     name: 網通
     leaders: [ANET, CSCO]
     tw_followers: ["2345.TW"]
+
+# Google 新聞搜尋關鍵字（未列出的用代號）
+news_queries:
+  NVDA: Nvidia
+  AMD: AMD
+  AVGO: Broadcom
+  AAPL: Apple
+  MU: Micron
+  ANET: Arista Networks
+  CSCO: Cisco
+  "2330.TW": 台積電
+  "2382.TW": 廣達
+  "3231.TW": 緯創
+  "6669.TW": 緯穎
+  "3017.TW": 奇鋐
+  "2317.TW": 鴻海
+  "3008.TW": 大立光
+  "2474.TW": 可成
+  "2408.TW": 南亞科
+  "2344.TW": 華邦電
+  "2345.TW": 智邦

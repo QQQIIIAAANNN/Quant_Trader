@@ -21,28 +21,71 @@ src/quant_trader/
   strategy/        候選篩選、評分、部位大小、出場規則、盤後掃描
   backtest/        資料組裝、單日交易流程與回測、交易成本、績效、報表（含 HTML）
   execution/       模擬交易、券商介面
-  cli.py           fetch / backtest / scan
+  cli.py           命令列入口
+scripts/           Windows 安裝與每日排程腳本
 tests/
 ```
 
-## 開始
+## 安裝
+
+需要 Python 3.11 以上。
+
+Windows：
+
+```bat
+scripts\setup.bat
+```
+
+macOS / Linux：
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest
+```
 
-python -m quant_trader.cli backtest --period all   # is | oos | all，預設 --profile etf
-python -m quant_trader.cli --profile stocks backtest --period is
-python -m quant_trader.cli scan                    # 盤後候選標的
-python -m quant_trader.cli sweep --period is       # 參數掃描（config/sweep_<profile>.yaml）
-python -m quant_trader.cli paper                   # 模擬交易，每日收盤後執行（台股 13:30、美股 16:00 後）
+## 指令
+
+預設 `--profile etf`（市值型 ETF），個股用 `--profile stocks`。
+
+```bash
+python -m quant_trader.cli backtest --period all     # 回測：is | oos | all
+python -m quant_trader.cli sweep --period is         # 參數掃描（config/sweep_<profile>.yaml）
+python -m quant_trader.cli scan                      # 盤後候選標的
+python -m quant_trader.cli news                      # 收集 Google 新聞；啟用 sentiment 時再用 Claude 打分
+python -m quant_trader.cli paper                     # 模擬交易：接續上次進度，處理到最新已收盤的交易日
 python -m quant_trader.cli paper --start 2026-01-02  # 首次執行時從指定日回補
 ```
 
-- 回測報表：`reports/<profile>_<period>.html`（互動圖表）、`_summary.md`、`_equity.csv`、`_trades.csv`
-- 模擬帳戶：`data/paper/<profile>_<market>.json`，刪除或移走即重新開始
+| 輸出 | 位置 |
+|---|---|
+| 回測報表 | `reports/<profile>_<period>.html`（互動圖表）、`_summary.md`、`_equity.csv`、`_trades.csv` |
+| 模擬帳戶 | `data/paper/<profile>_<market>.json`（移走即重新開始）、報表 `reports/paper_<profile>.html` |
+| 新聞與評分 | `data/news/<日期>.csv`、`data/news_scores/<日期>.csv` |
+| 行情快取 | `data/cache/` |
 
-報表輸出到 `reports/`，資料快取在 `data/cache/`（兩者皆不進版控）。
+`data/`、`reports/`、`logs/` 不進版控。
 
-需要連線的網域：`query1.finance.yahoo.com`、`query2.finance.yahoo.com`、`fc.yahoo.com`、`fred.stlouisfed.org`。
+## 每日排程（Windows）
+
+`scripts\daily.bat` 依序對 etf、stocks 執行 `news` 與 `paper`，輸出記錄在 `logs\daily.log`。
+美股收盤是台灣清晨 5 點，建議週二到週六 06:30 執行（路徑換成你的專案位置）：
+
+```bat
+schtasks /create /tn "quant_trader daily" /tr "\"C:\path\to\quant_trader\scripts\daily.bat\"" /sc weekly /d TUE,WED,THU,FRI,SAT /st 06:30
+```
+
+## 選用設定
+
+- **新聞情緒（L5）**：在 `config/settings.yaml` 設 `sentiment.enabled: true`，並準備 Claude API 憑證：
+
+  ```bash
+  ant auth login   # 或設定 ANTHROPIC_API_KEY
+  ```
+
+  每批 40 則標題呼叫一次 `claude-opus-5-5`，已評分的新聞不會重複送出。已開啟 server-side refusal fallback：若請求被拒，API 會自動改用 Anthropic 建議的備援模型重試。
+- **籌碼（L4）**：FinMind 匿名額度有限，額度用完時該檔籌碼分數為 0。到 FinMind 註冊後設定環境變數 `FINMIND_TOKEN` 可提高額度。
+
+## 連線網域
+
+`query1.finance.yahoo.com`、`query2.finance.yahoo.com`、`fc.yahoo.com`（行情）、`fred.stlouisfed.org`（利率）、`api.finmindtrade.com`（籌碼）、`news.google.com`（新聞）、`api.anthropic.com`（情緒打分）。

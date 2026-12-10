@@ -10,13 +10,13 @@ dependencies = [
     "pyarrow>=15.0",
     "yfinance>=0.2.40",
     "requests>=2.31",
+    "anthropic>=2.19",
+    "pydantic>=2.0",
     "tzdata; platform_system == 'Windows'",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
-chips = ["FinMind>=1.6"]
-news = ["anthropic"]
 broker = ["shioaji", "alpaca-py"]
 
 [build-system]

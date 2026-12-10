@@ -5,21 +5,25 @@
 
 import json
 from dataclasses import asdict, fields, is_dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from enum import Enum
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from quant_trader.backtest.engine import Account, BacktestResult, account_result, step_day
 from quant_trader.backtest.metrics import buy_and_hold, summarize
-from quant_trader.models import ExitReason, Fill, Market, MarketData, PlannedEntry, Position, Snapshot, Trade
-
-SESSION_CLOSE = {
-    Market.TW: (ZoneInfo("Asia/Taipei"), time(13, 30)),
-    Market.US: (ZoneInfo("America/New_York"), time(16, 0)),
-}
+from quant_trader.models import (
+    SESSION_CLOSE,
+    ExitReason,
+    Fill,
+    Market,
+    MarketData,
+    PlannedEntry,
+    Position,
+    Snapshot,
+    Trade,
+)
 
 
 def closed_calendar(calendar: pd.DatetimeIndex, market: Market, now: datetime) -> pd.DatetimeIndex:

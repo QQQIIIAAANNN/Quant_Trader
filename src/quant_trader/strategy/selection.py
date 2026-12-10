@@ -7,7 +7,7 @@ from quant_trader.strategy.scoring import rank_candidates
 
 
 def select_candidates(data: MarketData, day: pd.Timestamp, held: set[str], settings: dict) -> list[Candidate]:
-    """通過趨勢前提 + 任一進場型態（台股另需產業鏈強度 > 門檻），依綜合評分排序。"""
+    """通過趨勢前提 + 任一進場型態（台股另需產業鏈強度 > 門檻、未被消息否決），依綜合評分排序。"""
     rows = {ticker: bars.loc[day] for ticker, bars in data.bars.items() if pd.notna(bars.at[day, "close"])}
     relative_strength = pd.Series({t: row["rs_return"] for t, row in rows.items()}, dtype=float).rank(pct=True)
     min_chain = settings["supply_chain"]["min_strength"]
@@ -19,10 +19,14 @@ def select_candidates(data: MarketData, day: pd.Timestamp, held: set[str], setti
         chain = float(data.chain[ticker].get(day, 0.0))
         if data.market is Market.TW and chain <= min_chain:
             continue
+        news = data.sentiment.get(ticker)
+        if news is not None and news.at[day, "veto"]:
+            continue
         factors[ticker] = {
             "relative_strength": relative_strength.get(ticker, 0.0),
             "chain": chain,
             "chips": float(data.chips[ticker].get(day, 0.0)) if ticker in data.chips else 0.0,
+            "sentiment": float(news.at[day, "score"]) if news is not None else 0.0,
             "setup": Setup.PULLBACK if row["pullback"] else Setup.BREAKOUT,
             "atr": row["atr"],
         }

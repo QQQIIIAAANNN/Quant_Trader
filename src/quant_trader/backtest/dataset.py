@@ -11,6 +11,7 @@ from quant_trader.data.market import fetch_many
 from quant_trader.models import Market, MarketData
 from quant_trader.signals import regime, technical
 from quant_trader.signals.chips import chip_score
+from quant_trader.signals.sentiment import daily_sentiment, load_scores
 from quant_trader.signals.supply_chain import chain_strength
 from quant_trader.signals.timing import align_next_day, align_same_day
 
@@ -33,7 +34,12 @@ def load_dataset(settings: dict, universe: dict, end: date) -> dict[Market, Mark
     if settings["chips"]["enabled"]:
         tw_tickers = [t for t in tradable_tickers(universe) if market_of(t) is Market.TW]
         flows = fetch_flows_many(tw_tickers, start, end, cache_dir)
-    return {market: build_market_data(market, bars, macro, settings, universe, flows) for market in Market}
+    news_scores = None
+    if settings["sentiment"]["enabled"]:
+        news_scores = load_scores(resolve_path(settings["data"]["news_scores_dir"]))
+    return {
+        market: build_market_data(market, bars, macro, settings, universe, flows, news_scores) for market in Market
+    }
 
 
 def build_market_data(
@@ -43,8 +49,13 @@ def build_market_data(
     settings: dict,
     universe: dict,
     flows: dict[str, pd.DataFrame] | None = None,
+    news_scores: pd.DataFrame | None = None,
 ) -> MarketData:
-    """純計算，不連網（方便測試）。flows：台股三大法人買賣超，缺少時籌碼分數為 0。"""
+    """純計算，不連網（方便測試）。
+
+    flows：台股三大法人買賣超，缺少時籌碼分數為 0。
+    news_scores：新聞評分存檔，缺少時情緒分數為 0、不否決。
+    """
     indices = universe["market_index"]
     calendar = bars[indices[market.value.lower()]].index
     us_index, tw_index = bars[indices["us"]]["close"], bars[indices["tw"]]["close"]
@@ -67,7 +78,14 @@ def build_market_data(
             for t in tickers
             if flows and t in flows
         },
+        sentiment=_sentiment(news_scores, tickers, calendar, settings["sentiment"]),
     )
+
+
+def _sentiment(news_scores, tickers, calendar, params) -> dict[str, pd.DataFrame]:
+    if news_scores is None or news_scores.empty:
+        return {}
+    return daily_sentiment(news_scores[news_scores["ticker"].isin(tickers)], calendar, params)
 
 
 def _prepare_bars(ohlcv: pd.DataFrame, calendar: pd.DatetimeIndex, settings: dict) -> pd.DataFrame:

@@ -1,8 +1,9 @@
 """跨模組共用的資料模型。"""
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 from enum import Enum
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -10,6 +11,13 @@ import pandas as pd
 class Market(str, Enum):
     TW = "TW"
     US = "US"
+
+
+# 各市場時區與收盤時間
+SESSION_CLOSE = {
+    Market.TW: (ZoneInfo("Asia/Taipei"), time(13, 30)),
+    Market.US: (ZoneInfo("America/New_York"), time(16, 0)),
+}
 
 
 class Regime(str, Enum):
@@ -146,3 +154,4 @@ class MarketData:
     primary_chain: dict[str, str | None]
     benchmark: pd.Series  # 基準收盤價
     chips: dict[str, pd.Series] = field(default_factory=dict)  # 台股標的 → 籌碼分數（已延後一日）
+    sentiment: dict[str, pd.DataFrame] = field(default_factory=dict)  # 標的 → 欄位 score, veto

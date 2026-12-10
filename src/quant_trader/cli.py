@@ -4,14 +4,17 @@ import argparse
 import logging
 from datetime import date, datetime, timezone
 
+import anthropic
 import pandas as pd
+import requests
 
 from quant_trader.backtest.dataset import load_dataset
 from quant_trader.backtest.html_report import write_html_report
 from quant_trader.backtest.engine import run_backtest
 from quant_trader.backtest.report import summary_markdown, write_report
 from quant_trader.backtest.sweep import run_sweep
-from quant_trader.config import CONFIG_DIR, load_profile, load_yaml, resolve_path
+from quant_trader.config import CONFIG_DIR, load_profile, load_yaml, resolve_path, tradable_tickers
+from quant_trader.data.news import fetch_news, news_query, save_news
 from quant_trader.execution.paper import (
     closed_calendar,
     describe_account,
@@ -20,7 +23,10 @@ from quant_trader.execution.paper import (
     run_paper,
     save_account,
 )
+from quant_trader.signals.sentiment import score_news
 from quant_trader.strategy.scan import scan_market
+
+log = logging.getLogger("quant_trader")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -35,6 +41,8 @@ def main(argv: list[str] | None = None) -> None:
     sweep.add_argument("--period", choices=["is", "oos", "all"], default="is")
     paper = commands.add_parser("paper", help="模擬交易：每日收盤後執行，接續上次進度")
     paper.add_argument("--start", type=date.fromisoformat, help="首次執行時從此日開始回補（YYYY-MM-DD）")
+    news = commands.add_parser("news", help="收集 Google 新聞，啟用 sentiment 時再用 Claude 打分")
+    news.add_argument("--days", type=int, default=3, help="抓最近幾天的新聞")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -46,6 +54,7 @@ def main(argv: list[str] | None = None) -> None:
         "scan": scan,
         "sweep": sweep_command,
         "paper": paper_command,
+        "news": news_command,
     }
     commands_by_name[args.command](args, settings, universe)
 
@@ -101,6 +110,38 @@ def paper_command(args, settings: dict, universe: dict) -> None:
         print(f"\n報表：{path}")
     else:
         print("\n模擬帳戶累積兩個交易日以上後才會產生報表")
+
+
+def news_command(args, settings: dict, universe: dict) -> None:
+    tickers = tradable_tickers(universe)
+    items = []
+    for ticker in tickers:
+        try:
+            items += fetch_news(ticker, news_query(ticker, universe), args.days)
+        except requests.RequestException as error:
+            log.warning("%s 新聞抓取失敗：%s", ticker, error)
+    path = save_news(items, resolve_path(settings["data"]["news_dir"]), date.today())
+    print(f"新聞 {len(items)} 則：{path}")
+
+    if not settings["sentiment"]["enabled"]:
+        print("sentiment.enabled 為 false，未打分")
+        return
+    names = {t: news_query(t, universe) for t in tickers}
+    try:
+        scores = score_news(items, resolve_path(settings["data"]["news_scores_dir"]), settings["sentiment"], names)
+    except anthropic.APIError as error:
+        print(f"打分失敗：{error}")
+        return
+    except TypeError as error:  # SDK 找不到憑證時拋出 TypeError
+        if "authentication" not in str(error):
+            raise
+        print("找不到 Claude API 憑證：請執行 ant auth login，或設定 ANTHROPIC_API_KEY")
+        return
+    if scores.empty:
+        print("沒有新的新聞需要打分")
+        return
+    summary = scores.groupby("ticker")["sentiment"].agg(["count", "mean"]).round(2)
+    print(summary.to_string())
 
 
 def sweep_command(args, settings: dict, universe: dict) -> None:

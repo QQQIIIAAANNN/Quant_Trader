@@ -3,6 +3,7 @@
 data:
   history_start: "2003-01-01"
   cache_dir: data/cache
+  news_dir: data/news
   news_scores_dir: data/news_scores
   reports_dir: reports
   paper_dir: data/paper
@@ -51,8 +52,11 @@ chips:
   net_window: 5
   trust_streak: 3
 
+# 需要 Claude API 憑證（ant auth login 或 ANTHROPIC_API_KEY）；新聞須先用 news 指令累積
 sentiment:
   enabled: false
+  model: claude-opus-5-5
+  batch_size: 40
   lookback_days: 3
   veto_score: -0.6
   veto_events: [lawsuit, capital]
