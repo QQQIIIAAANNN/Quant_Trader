@@ -12,8 +12,9 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from quant_trader.backtest.engine import Account, step_day
-from quant_trader.models import ExitReason, Fill, Market, MarketData, PlannedEntry, Position, Trade
+from quant_trader.backtest.engine import Account, BacktestResult, account_result, step_day
+from quant_trader.backtest.metrics import buy_and_hold, summarize
+from quant_trader.models import ExitReason, Fill, Market, MarketData, PlannedEntry, Position, Snapshot, Trade
 
 SESSION_CLOSE = {
     Market.TW: (ZoneInfo("Asia/Taipei"), time(13, 30)),
@@ -43,6 +44,23 @@ def run_paper(account: Account, data: MarketData, settings: dict, now: datetime,
     for day in days:
         fills += step_day(account, data, day, settings)
     return fills
+
+
+def paper_result(accounts: dict[Market, Account], dataset: dict[Market, MarketData]) -> BacktestResult:
+    """把模擬帳戶整理成與回測相同的結果格式（供 HTML 報表使用），基準為同期間買進持有。"""
+    result = BacktestResult({}, {}, {}, {})
+    for market, account in accounts.items():
+        if not account.history:
+            continue
+        summary = account_result(account)
+        initial = account.history[0].equity
+        benchmark = dataset[market].benchmark.loc[summary.equity.index[0] : summary.equity.index[-1]]
+        hold = buy_and_hold(benchmark, initial)
+        result.accounts[market] = summary
+        result.metrics[market] = summarize(summary.equity, summary.trades, summary.exposure)
+        result.benchmark_equity[market] = hold
+        result.benchmark_metrics[market] = summarize(hold, [])
+    return result
 
 
 def describe_account(account: Account, fills: list[Fill], data: MarketData) -> str:
@@ -75,6 +93,7 @@ def load_account(path: Path, market: Market, initial_cash: float) -> Account:
         fills=[_build(Fill, f) for f in raw["fills"]],
         pending_exits={t: ExitReason(r) for t, r in raw["pending_exits"].items()},
         pending_entries=[_build(PlannedEntry, e) for e in raw["pending_entries"]],
+        history=[_build(Snapshot, h) for h in raw.get("history", [])],
         last_day=date.fromisoformat(raw["last_day"]) if raw["last_day"] else None,
     )
 

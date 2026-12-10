@@ -5,10 +5,12 @@ from datetime import date
 import pandas as pd
 
 from quant_trader.config import chains_of, market_of, resolve_path, tradable_tickers
+from quant_trader.data.chips import fetch_flows_many
 from quant_trader.data.macro import fetch_macro
 from quant_trader.data.market import fetch_many
 from quant_trader.models import Market, MarketData
 from quant_trader.signals import regime, technical
+from quant_trader.signals.chips import chip_score
 from quant_trader.signals.supply_chain import chain_strength
 from quant_trader.signals.timing import align_next_day, align_same_day
 
@@ -27,7 +29,11 @@ def load_dataset(settings: dict, universe: dict, end: date) -> dict[Market, Mark
 
     bars = fetch_many(tickers, start, end, cache_dir)
     macro = fetch_macro(universe, start, end, cache_dir)
-    return {market: build_market_data(market, bars, macro, settings, universe) for market in Market}
+    flows = {}
+    if settings["chips"]["enabled"]:
+        tw_tickers = [t for t in tradable_tickers(universe) if market_of(t) is Market.TW]
+        flows = fetch_flows_many(tw_tickers, start, end, cache_dir)
+    return {market: build_market_data(market, bars, macro, settings, universe, flows) for market in Market}
 
 
 def build_market_data(
@@ -36,8 +42,9 @@ def build_market_data(
     macro: dict[str, pd.Series],
     settings: dict,
     universe: dict,
+    flows: dict[str, pd.DataFrame] | None = None,
 ) -> MarketData:
-    """純計算，不連網（方便測試）。"""
+    """純計算，不連網（方便測試）。flows：台股三大法人買賣超，缺少時籌碼分數為 0。"""
     indices = universe["market_index"]
     calendar = bars[indices[market.value.lower()]].index
     us_index, tw_index = bars[indices["us"]]["close"], bars[indices["tw"]]["close"]
@@ -55,6 +62,11 @@ def build_market_data(
         chain={t: _max_chain(t, chain_series, universe, calendar) for t in tickers},
         primary_chain={t: next(iter(chains_of(t, universe)), None) for t in tickers},
         benchmark=bars[settings["backtest"]["benchmarks"][market.value]]["close"].reindex(calendar),
+        chips={
+            t: chip_score(flows[t], settings["chips"]).reindex(calendar).fillna(0.0)
+            for t in tickers
+            if flows and t in flows
+        },
     )
 
 

@@ -1,16 +1,25 @@
 """命令列入口：python -m quant_trader.cli <command> [--profile etf|stocks]"""
 
 import argparse
+import logging
 from datetime import date, datetime, timezone
 
 import pandas as pd
 
 from quant_trader.backtest.dataset import load_dataset
+from quant_trader.backtest.html_report import write_html_report
 from quant_trader.backtest.engine import run_backtest
 from quant_trader.backtest.report import summary_markdown, write_report
 from quant_trader.backtest.sweep import run_sweep
 from quant_trader.config import CONFIG_DIR, load_profile, load_yaml, resolve_path
-from quant_trader.execution.paper import closed_calendar, describe_account, load_account, run_paper, save_account
+from quant_trader.execution.paper import (
+    closed_calendar,
+    describe_account,
+    load_account,
+    paper_result,
+    run_paper,
+    save_account,
+)
 from quant_trader.strategy.scan import scan_market
 
 
@@ -28,6 +37,8 @@ def main(argv: list[str] | None = None) -> None:
     paper.add_argument("--start", type=date.fromisoformat, help="首次執行時從此日開始回補（YYYY-MM-DD）")
 
     args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    logging.getLogger("yfinance").setLevel(logging.ERROR)
     settings, universe = load_profile(args.profile)
     commands_by_name = {
         "fetch": fetch,
@@ -70,12 +81,26 @@ def scan(args, settings: dict, universe: dict) -> None:
 def paper_command(args, settings: dict, universe: dict) -> None:
     paper_dir = resolve_path(settings["data"]["paper_dir"])
     now = datetime.now(timezone.utc)
-    for market, data in load_dataset(settings, universe, date.today()).items():
+    dataset = load_dataset(settings, universe, date.today())
+    accounts = {}
+    for market, data in dataset.items():
         path = paper_dir / f"{args.profile}_{market.value.lower()}.json"
         account = load_account(path, market, settings["capital"][market.value.lower()]["initial"])
         fills = run_paper(account, data, settings, now, args.start)
         save_account(account, path)
+        accounts[market] = account
         print(describe_account(account, fills, data))
+
+    result = paper_result(accounts, dataset)
+    if len(result.accounts) == len(accounts) and all(len(a.history) > 1 for a in accounts.values()):
+        reports_dir = resolve_path(settings["data"]["reports_dir"])
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        path = write_html_report(
+            result, reports_dir / f"paper_{args.profile}.html", f"模擬交易：{args.profile}", settings["backtest"]["benchmarks"]
+        )
+        print(f"\n報表：{path}")
+    else:
+        print("\n模擬帳戶累積兩個交易日以上後才會產生報表")
 
 
 def sweep_command(args, settings: dict, universe: dict) -> None:

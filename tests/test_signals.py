@@ -102,3 +102,21 @@ def test_chain_strength_range(etf_profile):
     assert chain_strength({"A": up}, params).iloc[-1] == 1.0
     assert chain_strength({"A": down}, params).iloc[-1] == -1.0
     assert chain_strength({"A": up, "B": down}, params).iloc[-1] == 0.0
+
+
+def _flows(foreign, trust):
+    days = pd.bdate_range("2024-01-01", periods=len(foreign))
+    return pd.DataFrame({"foreign_net": foreign, "trust_net": trust, "dealer_net": 0.0}, index=days)
+
+
+def test_chip_score_rules_and_one_day_delay(etf_profile):
+    from quant_trader.signals.chips import chip_score
+
+    params = etf_profile[0]["chips"]
+    buying = chip_score(_flows([10.0] * 6, [5.0] * 6), params)
+    assert buying.iloc[-1] == 1.0  # 法人合計買超 + 投信連買
+    assert np.isnan(buying.iloc[0])  # 延後一日
+    selling = chip_score(_flows([-10.0] * 6, [0.0] * 6), params)
+    assert selling.iloc[-1] == -0.5
+    mixed = chip_score(_flows([-10.0] * 6, [20.0, 20.0, -1.0, 20.0, 20.0, 0.0]), params)
+    assert mixed.iloc[-1] == 0.5  # 合計買超但投信未連買

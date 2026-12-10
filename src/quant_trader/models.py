@@ -1,6 +1,6 @@
 """跨模組共用的資料模型。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
 
@@ -109,6 +109,15 @@ class Fill:
 
 
 @dataclass(frozen=True)
+class Snapshot:
+    """收盤後的帳戶快照。"""
+
+    day: date
+    equity: float
+    exposure: float
+
+
+@dataclass(frozen=True)
 class PlannedEntry:
     """收盤後排定、次日開盤執行的買進。regime 為訊號日的總經環境（決定曝險上限）。"""
 
@@ -136,3 +145,4 @@ class MarketData:
     chain: dict[str, pd.Series]  # 標的 → 所屬產業鏈強度（取最大）
     primary_chain: dict[str, str | None]
     benchmark: pd.Series  # 基準收盤價
+    chips: dict[str, pd.Series] = field(default_factory=dict)  # 台股標的 → 籌碼分數（已延後一日）

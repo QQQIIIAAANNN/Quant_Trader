@@ -22,6 +22,7 @@ def select_candidates(data: MarketData, day: pd.Timestamp, held: set[str], setti
         factors[ticker] = {
             "relative_strength": relative_strength.get(ticker, 0.0),
             "chain": chain,
+            "chips": float(data.chips[ticker].get(day, 0.0)) if ticker in data.chips else 0.0,
             "setup": Setup.PULLBACK if row["pullback"] else Setup.BREAKOUT,
             "atr": row["atr"],
         }

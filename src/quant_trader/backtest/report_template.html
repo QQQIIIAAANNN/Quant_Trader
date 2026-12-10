@@ -193,6 +193,11 @@ function lineChart(figure, { title, dates, series, height, format, domain, area,
     if (!tableView.hidden && !tableView.firstChild) tableView.append(yearlyTable(dates, series, format));
   });
 
+  if (dates.length < 2) {
+    chart.append(el("p", { class: "caveat" }, "資料累積不足，至少需要兩週"));
+    return;
+  }
+
   const draw = () => {
     chart.querySelector("svg")?.remove();
     const width = chart.clientWidth;
@@ -214,17 +219,9 @@ function lineChart(figure, { title, dates, series, height, format, domain, area,
       svg.append(svgEl("line", { x1: margin.left, x2: width - margin.right, y1: y(t), y2: y(t), stroke: "var(--grid)" }));
       svg.append(svgEl("text", { x: margin.left - 8, y: y(t) + 4, "text-anchor": "end", class: "tick" }, format.axis(t)));
     }
-    let lastYear = null;
-    const yearStep = Math.max(1, Math.ceil((dates.length / 52) / Math.max(1, plotW / 70)));
-    dates.forEach((d, i) => {
-      const year = +d.slice(0, 4);
-      if (year !== lastYear) {
-        if (lastYear !== null && year % yearStep === 0) {
-          svg.append(svgEl("text", { x: x(i), y: height - 6, "text-anchor": "middle", class: "tick" }, String(year)));
-        }
-        lastYear = year;
-      }
-    });
+    for (const tick of timeTicks(dates, Math.max(2, Math.floor(plotW / 70)))) {
+      svg.append(svgEl("text", { x: x(tick.index), y: height - 6, "text-anchor": "middle", class: "tick" }, tick.label));
+    }
     svg.append(svgEl("line", {
       x1: margin.left, x2: width - margin.right, y1: margin.top + plotH, y2: margin.top + plotH, stroke: "var(--axis)",
     }));
@@ -305,6 +302,19 @@ function lineChart(figure, { title, dates, series, height, format, domain, area,
   };
   draw();
   new ResizeObserver(draw).observe(chart);
+}
+
+/** 期間超過兩年標年份，否則標月份；回傳每個新週期的第一個索引。 */
+function timeTicks(dates, maxTicks) {
+  const days = (Date.parse(dates[dates.length - 1]) - Date.parse(dates[0])) / 86400000;
+  const byYear = days > 730;
+  const periodOf = (d) => (byYear ? d.slice(0, 4) : d.slice(0, 7));
+  const starts = [];
+  dates.forEach((d, i) => {
+    if (i > 0 && periodOf(d) !== periodOf(dates[i - 1])) starts.push({ index: i, label: periodOf(d) });
+  });
+  const step = Math.max(1, Math.ceil(starts.length / maxTicks));
+  return starts.filter((_, k) => k % step === step - 1);
 }
 
 function yearlyTable(dates, series, format) {

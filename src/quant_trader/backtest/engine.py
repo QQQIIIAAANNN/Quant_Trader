@@ -23,6 +23,7 @@ from quant_trader.models import (
     Position,
     Regime,
     Side,
+    Snapshot,
     Trade,
 )
 from quant_trader.signals.regime import exposure_cap
@@ -43,6 +44,7 @@ class Account:
     fills: list[Fill] = field(default_factory=list)
     pending_exits: dict[str, ExitReason] = field(default_factory=dict)
     pending_entries: list[PlannedEntry] = field(default_factory=list)
+    history: list[Snapshot] = field(default_factory=list)
     last_day: date | None = None
 
     def invested(self) -> float:
@@ -54,6 +56,12 @@ class Account:
     def exposure(self) -> float:
         equity = self.equity()
         return self.invested() / equity if equity > 0 else 0.0
+
+    def equity_curve(self) -> pd.Series:
+        return pd.Series({pd.Timestamp(s.day): s.equity for s in self.history}, dtype=float)
+
+    def exposure_curve(self) -> pd.Series:
+        return pd.Series({pd.Timestamp(s.day): s.exposure for s in self.history}, dtype=float)
 
 
 @dataclass
@@ -91,15 +99,15 @@ def simulate(
     data: MarketData, settings: dict, start: pd.Timestamp, end: pd.Timestamp, initial_cash: float
 ) -> AccountResult:
     account = Account(data.market, initial_cash)
-    equity, exposure = {}, {}
     for day in data.calendar[(data.calendar >= start) & (data.calendar <= end)]:
         step_day(account, data, day, settings)
-        equity[day] = account.equity()
-        exposure[day] = account.exposure()
+    return account_result(account)
 
+
+def account_result(account: Account) -> AccountResult:
     return AccountResult(
-        equity=pd.Series(equity, dtype=float),
-        exposure=pd.Series(exposure, dtype=float),
+        equity=account.equity_curve(),
+        exposure=account.exposure_curve(),
         trades=account.trades,
         fills=account.fills,
         open_positions=list(account.positions.values()),
@@ -116,6 +124,7 @@ def step_day(account: Account, data: MarketData, day: pd.Timestamp, settings: di
     account.pending_exits.update(_review_positions(account, data, day, regime, settings["risk"]))
     account.pending_entries = _plan_entries(account, data, day, regime, settings)
     account.last_day = day.date()
+    account.history.append(Snapshot(day.date(), account.equity(), account.exposure()))
     return account.fills[filled_before:]
 
 

@@ -56,3 +56,34 @@ def test_repair_invalid_prices():
     repaired = repair_invalid_prices(bars)
     assert repaired.loc[bars.index[1], "open"] == 11.0 and repaired.loc[bars.index[1], "low"] == 11.0
     assert repaired.loc[bars.index[2], "high"] == 12.0
+
+
+def test_parse_flows_sums_investor_groups():
+    from quant_trader.data.chips import parse_flows
+
+    rows = [
+        {"date": "2024-01-02", "name": "Foreign_Investor", "buy": 100, "sell": 40},
+        {"date": "2024-01-02", "name": "Foreign_Dealer_Self", "buy": 10, "sell": 0},
+        {"date": "2024-01-02", "name": "Investment_Trust", "buy": 0, "sell": 30},
+        {"date": "2024-01-02", "name": "Dealer_self", "buy": 5, "sell": 0},
+        {"date": "2024-01-02", "name": "Dealer_Hedging", "buy": 0, "sell": 5},
+    ]
+    flows = parse_flows(rows)
+    assert flows.loc["2024-01-02"].to_dict() == {"foreign_net": 70.0, "trust_net": -30.0, "dealer_net": 0.0}
+    assert parse_flows([]).empty
+
+
+def test_fetch_flows_many_skips_failures(monkeypatch, tmp_path):
+    import requests
+
+    from quant_trader.data import chips
+
+    def fake_fetch(ticker, start, end):
+        if ticker == "2330.TW":
+            raise requests.HTTPError("402")
+        return pd.DataFrame({"foreign_net": [1.0], "trust_net": [0.0], "dealer_net": [0.0]})
+
+    monkeypatch.setattr(chips, "fetch_institutional_flows", fake_fetch)
+    flows = chips.fetch_flows_many(["2330.TW", "2317.TW"], None, None, tmp_path)
+    assert list(flows) == ["2317.TW"]
+    assert len(list(tmp_path.iterdir())) == 1

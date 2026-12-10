@@ -47,6 +47,7 @@ technical:
     volume_window: 20
 
 chips:
+  enabled: true
   net_window: 5
   trust_streak: 3
 
