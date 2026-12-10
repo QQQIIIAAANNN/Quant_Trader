@@ -72,7 +72,7 @@ def repair_split_gaps(ohlcv: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
-def fetch_many(tickers: list[str], start: date, end: date, cache_dir: Path) -> dict[str, pd.DataFrame]:
+def fetch_many(tickers: list[str], start: date, end: date, cache_dir: Path | None) -> dict[str, pd.DataFrame]:
     """批次抓取，經由 store.cached 快取原始資料，讀出時清理異常價格與漏調的拆股。"""
     return {
         ticker: clean_ohlcv(

@@ -1,7 +1,7 @@
 """命令列入口：python -m quant_trader.cli <command> [--profile etf|stocks]"""
 
 import argparse
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pandas as pd
 
@@ -10,6 +10,7 @@ from quant_trader.backtest.engine import run_backtest
 from quant_trader.backtest.report import summary_markdown, write_report
 from quant_trader.backtest.sweep import run_sweep
 from quant_trader.config import CONFIG_DIR, load_profile, load_yaml, resolve_path
+from quant_trader.execution.paper import closed_calendar, describe_account, load_account, run_paper, save_account
 from quant_trader.strategy.scan import scan_market
 
 
@@ -23,10 +24,18 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("scan", help="盤後掃描候選標的")
     sweep = commands.add_parser("sweep", help="參數掃描（讀取 config/sweep_<profile>.yaml）")
     sweep.add_argument("--period", choices=["is", "oos", "all"], default="is")
+    paper = commands.add_parser("paper", help="模擬交易：每日收盤後執行，接續上次進度")
+    paper.add_argument("--start", type=date.fromisoformat, help="首次執行時從此日開始回補（YYYY-MM-DD）")
 
     args = parser.parse_args(argv)
     settings, universe = load_profile(args.profile)
-    commands_by_name = {"fetch": fetch, "backtest": backtest_command, "scan": scan, "sweep": sweep_command}
+    commands_by_name = {
+        "fetch": fetch,
+        "backtest": backtest_command,
+        "scan": scan,
+        "sweep": sweep_command,
+        "paper": paper_command,
+    }
     commands_by_name[args.command](args, settings, universe)
 
 
@@ -47,13 +56,25 @@ def backtest_command(args, settings: dict, universe: dict) -> None:
 def scan(args, settings: dict, universe: dict) -> None:
     out_dir = resolve_path(settings["data"]["reports_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc)
     for market, data in load_dataset(settings, universe, date.today()).items():
+        day = closed_calendar(data.calendar, market, now)[-1]
         equity = settings["capital"][market.value.lower()]["initial"]
-        table = scan_market(data, settings, equity)
-        day = data.calendar[-1].date()
-        print(f"\n[{market.value}] {day} {data.regime.iloc[-1].value}")
+        table = scan_market(data, day, settings, equity)
+        print(f"\n[{market.value}] {day.date()} {data.regime[day].value}")
         print(table.to_string(index=False) if not table.empty else "無候選標的")
-        table.to_csv(out_dir / f"scan_{market.value.lower()}_{day}.csv", index=False)
+        table.to_csv(out_dir / f"scan_{market.value.lower()}_{day.date()}.csv", index=False)
+
+
+def paper_command(args, settings: dict, universe: dict) -> None:
+    paper_dir = resolve_path(settings["data"]["paper_dir"])
+    now = datetime.now(timezone.utc)
+    for market, data in load_dataset(settings, universe, date.today()).items():
+        path = paper_dir / f"{args.profile}_{market.value.lower()}.json"
+        account = load_account(path, market, settings["capital"][market.value.lower()]["initial"])
+        fills = run_paper(account, data, settings, now, args.start)
+        save_account(account, path)
+        print(describe_account(account, fills, data))
 
 
 def sweep_command(args, settings: dict, universe: dict) -> None:

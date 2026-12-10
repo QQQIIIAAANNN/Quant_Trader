@@ -1,4 +1,7 @@
-"""逐日回測：t 日收盤算訊號，t+1 日開盤成交。台股、美股帳戶分開計算。"""
+"""逐日交易流程：t 日收盤算訊號，t+1 日開盤成交。台股、美股帳戶分開計算。
+
+回測（simulate）與模擬交易（execution.paper）共用 step_day。
+"""
 
 import math
 from collections import Counter
@@ -11,7 +14,17 @@ from quant_trader.backtest.costs import trade_cost
 from quant_trader.backtest.dataset import load_dataset
 from quant_trader.backtest.metrics import buy_and_hold, summarize
 from quant_trader.config import is_etf
-from quant_trader.models import Candidate, ExitReason, Market, MarketData, Position, Regime, Side, Trade
+from quant_trader.models import (
+    ExitReason,
+    Fill,
+    Market,
+    MarketData,
+    PlannedEntry,
+    Position,
+    Regime,
+    Side,
+    Trade,
+)
 from quant_trader.signals.regime import exposure_cap
 from quant_trader.strategy.rules import exit_reason, initial_stop, update_stop
 from quant_trader.strategy.selection import select_candidates
@@ -27,6 +40,10 @@ class Account:
     cash: float
     positions: dict[str, Position] = field(default_factory=dict)
     trades: list[Trade] = field(default_factory=list)
+    fills: list[Fill] = field(default_factory=list)
+    pending_exits: dict[str, ExitReason] = field(default_factory=dict)
+    pending_entries: list[PlannedEntry] = field(default_factory=list)
+    last_day: date | None = None
 
     def invested(self) -> float:
         return sum(p.market_value for p in self.positions.values())
@@ -34,12 +51,17 @@ class Account:
     def equity(self) -> float:
         return self.cash + self.invested()
 
+    def exposure(self) -> float:
+        equity = self.equity()
+        return self.invested() / equity if equity > 0 else 0.0
+
 
 @dataclass
 class AccountResult:
     equity: pd.Series
     exposure: pd.Series
     trades: list[Trade]
+    fills: list[Fill]
     open_positions: list[Position]
 
 
@@ -68,43 +90,44 @@ def run_backtest(settings: dict, universe: dict, start: date, end: date) -> Back
 def simulate(
     data: MarketData, settings: dict, start: pd.Timestamp, end: pd.Timestamp, initial_cash: float
 ) -> AccountResult:
-    risk = settings["risk"]
     account = Account(data.market, initial_cash)
-    pending_exits: dict[str, ExitReason] = {}
-    pending_entries: list[tuple[Candidate, Regime]] = []
     equity, exposure = {}, {}
-
     for day in data.calendar[(data.calendar >= start) & (data.calendar <= end)]:
-        _execute_exits(account, pending_exits, data, day, settings)
-        _execute_entries(account, pending_entries, data, day, settings)
-
-        today_regime = data.regime[day]
-        pending_exits.update(_review_positions(account, data, day, today_regime, risk))
-        pending_entries = _plan_entries(account, pending_exits, data, day, today_regime, settings)
-
+        step_day(account, data, day, settings)
         equity[day] = account.equity()
-        exposure[day] = account.invested() / equity[day] if equity[day] > 0 else 0.0
+        exposure[day] = account.exposure()
 
     return AccountResult(
         equity=pd.Series(equity, dtype=float),
         exposure=pd.Series(exposure, dtype=float),
         trades=account.trades,
+        fills=account.fills,
         open_positions=list(account.positions.values()),
     )
 
 
-def _execute_exits(
-    account: Account, pending: dict[str, ExitReason], data: MarketData, day: pd.Timestamp, settings: dict
-) -> None:
-    for ticker, reason in list(pending.items()):
+def step_day(account: Account, data: MarketData, day: pd.Timestamp, settings: dict) -> list[Fill]:
+    """單日流程：開盤執行前一日排定的賣出與買進 → 收盤檢查持倉 → 排定次日訂單。回傳當日成交。"""
+    filled_before = len(account.fills)
+    _execute_exits(account, data, day, settings)
+    _execute_entries(account, data, day, settings)
+
+    regime = data.regime[day]
+    account.pending_exits.update(_review_positions(account, data, day, regime, settings["risk"]))
+    account.pending_entries = _plan_entries(account, data, day, regime, settings)
+    account.last_day = day.date()
+    return account.fills[filled_before:]
+
+
+def _execute_exits(account: Account, data: MarketData, day: pd.Timestamp, settings: dict) -> None:
+    for ticker, reason in list(account.pending_exits.items()):
         price = data.bars[ticker].at[day, "open"]
         if pd.isna(price):
             continue
         position = account.positions.pop(ticker)
-        exit_cost = trade_cost(
-            account.market, Side.SELL, price, position.shares, _cost_params(account, settings), is_etf(ticker)
-        )
-        account.cash += price * position.shares - exit_cost
+        cost = trade_cost(account.market, Side.SELL, price, position.shares, _cost_params(account, settings), is_etf(ticker))
+        account.cash += price * position.shares - cost
+        account.fills.append(Fill(day.date(), ticker, Side.SELL, position.shares, float(price), cost, reason.value))
         account.trades.append(
             Trade(
                 ticker=ticker,
@@ -115,23 +138,22 @@ def _execute_exits(
                 exit_date=day.date(),
                 exit_price=float(price),
                 exit_reason=reason,
-                cost=position.entry_cost + exit_cost,
+                cost=position.entry_cost + cost,
                 holding_days=position.holding_days,
             )
         )
-        del pending[ticker]
+        del account.pending_exits[ticker]
 
 
-def _execute_entries(
-    account: Account, pending: list[tuple[Candidate, Regime]], data: MarketData, day: pd.Timestamp, settings: dict
-) -> None:
-    for candidate, signal_regime in pending:
+def _execute_entries(account: Account, data: MarketData, day: pd.Timestamp, settings: dict) -> None:
+    for planned in account.pending_entries:
+        candidate = planned.candidate
         price = data.bars[candidate.ticker].at[day, "open"]
         if pd.isna(price) or candidate.ticker in account.positions:
             continue
         equity = account.equity()
         stop = initial_stop(price, candidate.atr, settings["risk"])
-        room = exposure_cap(signal_regime, settings["regime"]) * equity - account.invested()
+        room = exposure_cap(planned.regime, settings["regime"]) * equity - account.invested()
         affordable = math.floor(max(0.0, min(account.cash, room)) / (price * (1 + COST_BUFFER)))
         shares = min(position_size(equity, price, stop, settings["risk"]), affordable)
         if shares <= 0:
@@ -140,6 +162,7 @@ def _execute_entries(
             account.market, Side.BUY, price, shares, _cost_params(account, settings), is_etf(candidate.ticker)
         )
         account.cash -= price * shares + cost
+        account.fills.append(Fill(day.date(), candidate.ticker, Side.BUY, shares, float(price), cost, candidate.setup.value))
         account.positions[candidate.ticker] = Position(
             ticker=candidate.ticker,
             market=account.market,
@@ -153,6 +176,7 @@ def _execute_entries(
             last_price=float(price),
             chain=candidate.chain,
         )
+    account.pending_entries = []
 
 
 def _review_positions(
@@ -161,6 +185,8 @@ def _review_positions(
     """收盤後：更新市值與持有天數 → 判斷出場 → 未出場者上調停損。"""
     exits = {}
     for ticker, position in account.positions.items():
+        if ticker in account.pending_exits:
+            continue
         bars = data.bars[ticker]
         row = bars.loc[day]
         if pd.isna(row["close"]):
@@ -177,16 +203,11 @@ def _review_positions(
 
 
 def _plan_entries(
-    account: Account,
-    exiting: dict[str, ExitReason],
-    data: MarketData,
-    day: pd.Timestamp,
-    regime: Regime,
-    settings: dict,
-) -> list[tuple[Candidate, Regime]]:
+    account: Account, data: MarketData, day: pd.Timestamp, regime: Regime, settings: dict
+) -> list[PlannedEntry]:
     if regime is Regime.RISK_OFF:
         return []
-    staying = [p for t, p in account.positions.items() if t not in exiting]
+    staying = [p for t, p in account.positions.items() if t not in account.pending_exits]
     open_count = len(staying)
     chain_counts = Counter(p.chain for p in staying)
 
@@ -194,7 +215,7 @@ def _plan_entries(
     for candidate in select_candidates(data, day, set(account.positions), settings):
         if not has_slot(open_count, chain_counts, candidate.chain, settings["risk"]):
             continue
-        planned.append((candidate, regime))
+        planned.append(PlannedEntry(candidate, regime))
         open_count += 1
         chain_counts[candidate.chain] += 1
     return planned

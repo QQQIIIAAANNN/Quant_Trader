@@ -2,13 +2,10 @@ import math
 from dataclasses import replace
 from datetime import date
 
-import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import make_ohlcv
 from quant_trader.backtest.costs import trade_cost
-from quant_trader.backtest.dataset import build_market_data
 from quant_trader.backtest.engine import simulate
 from quant_trader.backtest.sweep import apply_overrides, expand_grid, run_sweep
 from quant_trader.backtest.metrics import buy_and_hold, max_drawdown, summarize
@@ -39,27 +36,6 @@ def test_metrics_on_known_series():
     assert stats["cagr"] == pytest.approx(0.1, abs=1e-3)
     assert stats["win_rate"] == 0.5 and stats["profit_factor"] == 2.0 and stats["avg_holding_days"] == 7
     assert buy_and_hold(pd.Series([10.0, 20.0]), 100).tolist() == [100.0, 200.0]
-
-
-@pytest.fixture
-def synthetic_data(etf_profile):
-    """長期上漲（帶週期性回檔與隨機爆量）後崩跌，套用到所有標的。"""
-    settings, universe = etf_profile
-    rng = np.random.default_rng(0)
-    n = 500
-    trend = np.r_[np.linspace(100, 220, 420), np.linspace(220, 150, 80)]
-    closes = trend * (1 + 0.05 * np.sin(np.arange(n) / 6)) * (1 + rng.normal(0, 0.005, n))
-    volume = np.where(rng.random(n) < 0.15, 3e6, 1e6)
-    tickers = ["SPY", "QQQ", "^TWII", "0050.TW", "006208.TW", "^VIX", "TWD=X"]
-    bars = {t: make_ohlcv(closes, volume=volume) for t in tickers}
-    days = bars["SPY"].index
-    macro = {
-        "vix": pd.Series(15.0, index=days),
-        "usdtwd": pd.Series(30.0, index=days),
-        "us2y": pd.Series(2.0, index=days),
-        "fed_funds": pd.Series(2.0, index=days),
-    }
-    return {m: build_market_data(m, bars, macro, settings, universe) for m in Market}, settings
 
 
 @pytest.mark.parametrize("market", list(Market))

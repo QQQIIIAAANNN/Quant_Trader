@@ -33,7 +33,7 @@ def select_candidates(data: MarketData, day: pd.Timestamp, held: set[str], setti
         Candidate(
             ticker=ticker,
             market=data.market,
-            setup=row["setup"],
+            setup=Setup(row["setup"]),
             score=float(row["score"]),
             atr=float(row["atr"]),
             chain=data.primary_chain.get(ticker),

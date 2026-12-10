@@ -2,7 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from quant_trader.backtest.dataset import build_market_data
 from quant_trader.config import load_profile
+from quant_trader.models import Market
 
 
 def make_ohlcv(closes, start="2020-01-01", volume=1_000_000.0) -> pd.DataFrame:
@@ -23,3 +25,24 @@ def make_ohlcv(closes, start="2020-01-01", volume=1_000_000.0) -> pd.DataFrame:
 @pytest.fixture
 def etf_profile():
     return load_profile("etf")
+
+
+@pytest.fixture
+def synthetic_data(etf_profile):
+    """長期上漲（帶週期性回檔與隨機爆量）後崩跌，套用到所有標的。"""
+    settings, universe = etf_profile
+    rng = np.random.default_rng(0)
+    n = 500
+    trend = np.r_[np.linspace(100, 220, 420), np.linspace(220, 150, 80)]
+    closes = trend * (1 + 0.05 * np.sin(np.arange(n) / 6)) * (1 + rng.normal(0, 0.005, n))
+    volume = np.where(rng.random(n) < 0.15, 3e6, 1e6)
+    tickers = ["SPY", "QQQ", "^TWII", "0050.TW", "006208.TW", "^VIX", "TWD=X"]
+    bars = {t: make_ohlcv(closes, volume=volume) for t in tickers}
+    days = bars["SPY"].index
+    macro = {
+        "vix": pd.Series(15.0, index=days),
+        "usdtwd": pd.Series(30.0, index=days),
+        "us2y": pd.Series(2.0, index=days),
+        "fed_funds": pd.Series(2.0, index=days),
+    }
+    return {m: build_market_data(m, bars, macro, settings, universe) for m in Market}, settings

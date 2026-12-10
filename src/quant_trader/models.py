@@ -96,6 +96,27 @@ class Trade:
 
 
 @dataclass(frozen=True)
+class Fill:
+    """一次成交（買或賣）。reason：進場型態或出場原因。"""
+
+    day: date
+    ticker: str
+    side: Side
+    shares: int
+    price: float
+    cost: float
+    reason: str
+
+
+@dataclass(frozen=True)
+class PlannedEntry:
+    """收盤後排定、次日開盤執行的買進。regime 為訊號日的總經環境（決定曝險上限）。"""
+
+    candidate: Candidate
+    regime: Regime
+
+
+@dataclass(frozen=True)
 class NewsItem:
     ticker: str
     published_at: datetime  # 台北時間

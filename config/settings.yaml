@@ -5,6 +5,7 @@ data:
   cache_dir: data/cache
   news_scores_dir: data/news_scores
   reports_dir: reports
+  paper_dir: data/paper
 
 capital:
   tw: { currency: TWD, initial: 1000000 }

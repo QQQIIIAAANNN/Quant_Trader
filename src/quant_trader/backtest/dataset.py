@@ -14,9 +14,12 @@ from quant_trader.signals.timing import align_next_day, align_same_day
 
 
 def load_dataset(settings: dict, universe: dict, end: date) -> dict[Market, MarketData]:
-    """從 settings.data.history_start 抓到 end，組成台股、美股兩份 MarketData。"""
+    """從 settings.data.history_start 抓到 end，組成台股、美股兩份 MarketData。
+
+    end 為今天或之後時不使用快取（當日資料可能尚未收盤）。
+    """
     start = date.fromisoformat(settings["data"]["history_start"])
-    cache_dir = resolve_path(settings["data"]["cache_dir"])
+    cache_dir = resolve_path(settings["data"]["cache_dir"]) if end < date.today() else None
     indices = universe["market_index"]
     leaders = [t for chain in universe["chains"].values() for t in chain["leaders"]]
     benchmarks = list(settings["backtest"]["benchmarks"].values())

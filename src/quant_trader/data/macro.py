@@ -29,7 +29,7 @@ def parse_fred_csv(text: str, series_id: str) -> pd.Series:
     return pd.Series(values, index=dates, name=series_id).dropna()
 
 
-def fetch_macro(universe: dict, start: date, end: date, cache_dir: Path) -> dict[str, pd.Series]:
+def fetch_macro(universe: dict, start: date, end: date, cache_dir: Path | None) -> dict[str, pd.Series]:
     """各序列保留原始日曆（不合併），由訊號層自行對齊。
 
     回傳鍵：us2y, fed_funds, vix, usdtwd。

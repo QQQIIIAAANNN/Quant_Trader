@@ -8,9 +8,10 @@ from quant_trader.strategy.selection import select_candidates
 from quant_trader.strategy.sizing import position_size
 
 
-def scan_market(data: MarketData, settings: dict, equity: float, held: set[str] = frozenset()) -> pd.DataFrame:
-    """以最後一個交易日收盤價估算停損與股數（實際以次日開盤價成交）。"""
-    day = data.calendar[-1]
+def scan_market(
+    data: MarketData, day: pd.Timestamp, settings: dict, equity: float, held: set[str] = frozenset()
+) -> pd.DataFrame:
+    """以 day 收盤價估算停損與股數（實際以次日開盤價成交）。"""
     rows = []
     for candidate in select_candidates(data, day, set(held), settings):
         close = float(data.bars[candidate.ticker].at[day, "close"])
