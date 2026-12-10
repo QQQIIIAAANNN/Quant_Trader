@@ -39,4 +39,3 @@
 |---|---|---|---|---|
 | T22 | 待辦 | `data/news.py` | 公開資訊觀測站重大訊息、SEC 8-K 加入新聞來源 | 時間戳統一為台北時間；與 RSS 以網址去重 |
 | T23 | 待辦 | `docs/` | 新聞累積 3 個月以上後，比較 sentiment 開啟前後的回測 | 同期間、同參數，只差 `sentiment.enabled` |
-| T18 | 待辦 | `execution/` | `ShioajiBroker`、`AlpacaBroker`：把模擬交易排定的訂單送到券商 | 券商模擬環境下單、查詢持倉成功 |

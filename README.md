@@ -20,7 +20,7 @@ src/quant_trader/
   signals/         L1 總經環境、L2 產業鏈、L3 技術、L4 籌碼、L5 消息
   strategy/        候選篩選、評分、部位大小、出場規則、盤後掃描
   backtest/        資料組裝、單日交易流程與回測、交易成本、績效、報表（含 HTML）
-  execution/       模擬交易、券商介面
+  execution/       模擬交易
   cli.py           命令列入口
 scripts/           Windows 安裝與每日排程腳本
 tests/

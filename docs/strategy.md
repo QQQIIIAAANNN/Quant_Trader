@@ -210,7 +210,8 @@ Claude 依標題輸出固定格式（`signals/sentiment.py`）：
 
 1. **Phase 1**：L1 + L2 + L3 + 風控 + 回測（只用免費資料）
 2. **Phase 2**：L4 籌碼、L5 消息面，用回測比較加入前後的差異
-3. **Phase 3**：每日盤後掃描 + 模擬盤（Shioaji 模擬環境、Alpaca Paper）
-4. **Phase 4**：小資金實盤
+3. **Phase 3**：每日盤後掃描 + 模擬盤（本機模擬帳戶，`paper` 指令）
+
+暫不串接券商下單；原本的券商介面草稿移到 `legacy/broker.py`。
 
 任務切分見 [tasks.md](tasks.md)。
