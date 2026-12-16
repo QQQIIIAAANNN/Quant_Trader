@@ -98,10 +98,23 @@ def run_backtest(settings: dict, universe: dict, start: date, end: date) -> Back
 def simulate(
     data: MarketData, settings: dict, start: pd.Timestamp, end: pd.Timestamp, initial_cash: float
 ) -> AccountResult:
+    """帳戶從 start 與 first_listed_day 較晚者開始，基準也從同一天起算。"""
     account = Account(data.market, initial_cash)
+    start = max(start, first_listed_day(data))
     for day in data.calendar[(data.calendar >= start) & (data.calendar <= end)]:
         step_day(account, data, day, settings)
     return account_result(account)
+
+
+def first_listed_day(data: MarketData) -> pd.Timestamp:
+    """最早有標的收盤價的交易日。
+
+    例：Yahoo 的 0050.TW 從 2009 年才有資料，台股帳戶不能從 2007 年開始空手計算績效。
+    不以指標齊備日起算，掃描不同均線長度時期間才會一致（暖身期以空手計）。
+    """
+    listed = [bars["close"].first_valid_index() for bars in data.bars.values()]
+    listed = [day for day in listed if day is not None]
+    return min(listed) if listed else data.calendar[-1]
 
 
 def account_result(account: Account) -> AccountResult:

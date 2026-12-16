@@ -29,6 +29,7 @@ class Regime(str, Enum):
 class Setup(str, Enum):
     PULLBACK = "PULLBACK"
     BREAKOUT = "BREAKOUT"
+    TREND = "TREND"
 
 
 class ExitReason(str, Enum):

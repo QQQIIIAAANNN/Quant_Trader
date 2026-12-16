@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from conftest import make_ohlcv
+from quant_trader.config import load_profile
 from quant_trader.models import Market, Regime
 from quant_trader.signals import regime, technical
 from quant_trader.signals.supply_chain import chain_strength
@@ -18,8 +19,9 @@ def test_align_next_day_uses_only_prior_dates():
 
 
 @pytest.fixture
-def technical_params(etf_profile):
-    return etf_profile[0]["technical"]
+def technical_params():
+    """基準參數（MA20／MA60），合成序列長度依此設計。"""
+    return load_profile("stocks")[0]["technical"]
 
 
 def _signals(closes, params, volume=None):

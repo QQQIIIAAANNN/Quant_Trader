@@ -2,7 +2,7 @@ import importlib
 import pkgutil
 
 import quant_trader
-from quant_trader.config import chains_of, is_etf, load_profile, market_of, tradable_tickers
+from quant_trader.config import CONFIG_DIR, chains_of, is_etf, load_profile, load_yaml, market_of, tradable_tickers
 from quant_trader.models import Market
 
 
@@ -16,7 +16,9 @@ def test_etf_profile_overrides_only_given_keys():
     etf, universe = load_profile("etf")
     assert etf["risk"]["max_positions"] == 2
     assert etf["risk"]["trailing_stop_atr_risk_off"] == stocks["risk"]["trailing_stop_atr_risk_off"]
-    assert etf["technical"] == stocks["technical"]
+    override = load_yaml(CONFIG_DIR / "settings_etf.yaml")["technical"]
+    inherited = {k: v for k, v in stocks["technical"].items() if k not in override}
+    assert {k: etf["technical"][k] for k in inherited} == inherited
     assert set(tradable_tickers(universe)) == {"SPY", "QQQ", "0050.TW"}
 
 

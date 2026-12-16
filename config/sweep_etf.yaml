@@ -1,5 +1,0 @@
-# T19：ETF 出場參數掃描（null = 停用該規則）。只能用樣本內期間
-risk.trend_break_days: [2, 5, null]
-risk.max_holding_days: [40, null]
-risk.trailing_stop_atr: [3.0, 4.0, 5.0]
-risk.initial_stop_atr: [2.0, 3.0]

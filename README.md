@@ -50,7 +50,7 @@ pytest
 
 ```bash
 python -m quant_trader.cli backtest --period all     # 回測：is | oos | all
-python -m quant_trader.cli sweep --period is         # 參數掃描（config/sweep_<profile>.yaml）
+python -m quant_trader.cli sweep --grid sweep_etf_exits --period is   # 參數掃描（config/<grid>.yaml）
 python -m quant_trader.cli scan                      # 盤後候選標的
 python -m quant_trader.cli news                      # 收集 Google 新聞；啟用 sentiment 時再用 Claude 打分
 python -m quant_trader.cli paper                     # 模擬交易：接續上次進度，處理到最新已收盤的交易日

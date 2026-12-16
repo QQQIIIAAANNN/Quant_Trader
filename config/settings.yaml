@@ -29,7 +29,7 @@ regime:
 supply_chain:
   leader_ma: 50
   leader_return_window: 20
-  min_strength: 0.0
+  min_strength: 0.0  # null：台股不檢查產業鏈強度
 
 technical:
   ma_short: 20
@@ -37,6 +37,8 @@ technical:
   ma_slope_window: 10
   atr_window: 14
   rsi_window: 14
+  # 啟用的進場型態，依序比對：pullback、breakout；trend＝趨勢前提成立即進場
+  setups: [pullback, breakout]
   pullback:
     rsi_below: 45
     rsi_lookback: 5

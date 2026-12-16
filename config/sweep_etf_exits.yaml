@@ -1,0 +1,7 @@
+# 出場與部位大小掃描（null = 停用該規則），其餘參數沿用 settings_etf.yaml。只能用樣本內期間選參數
+# python -m quant_trader.cli sweep --grid sweep_etf_exits --period is
+risk.initial_stop_atr: [2.0, 3.0, 4.0]
+risk.trailing_stop_atr: [3.0, 4.0, 5.0, 6.0]
+risk.max_holding_days: [40, null]
+risk.trend_break_days: [5, null]
+risk.risk_per_trade: [0.02, 0.05]

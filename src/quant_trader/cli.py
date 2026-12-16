@@ -8,7 +8,7 @@ import anthropic
 import pandas as pd
 import requests
 
-from quant_trader.backtest.dataset import load_dataset
+from quant_trader.backtest.dataset import load_dataset, load_raw
 from quant_trader.backtest.html_report import write_html_report
 from quant_trader.backtest.engine import run_backtest
 from quant_trader.backtest.report import summary_markdown, write_report
@@ -37,8 +37,9 @@ def main(argv: list[str] | None = None) -> None:
     backtest = commands.add_parser("backtest", help="執行回測")
     backtest.add_argument("--period", choices=["is", "oos", "all"], default="all")
     commands.add_parser("scan", help="盤後掃描候選標的")
-    sweep = commands.add_parser("sweep", help="參數掃描（讀取 config/sweep_<profile>.yaml）")
+    sweep = commands.add_parser("sweep", help="參數掃描（讀取 config/<grid>.yaml）")
     sweep.add_argument("--period", choices=["is", "oos", "all"], default="is")
+    sweep.add_argument("--grid", required=True, help="config/ 下的掃描檔名（不含 .yaml），例如 sweep_etf_exits")
     paper = commands.add_parser("paper", help="模擬交易：每日收盤後執行，接續上次進度")
     paper.add_argument("--start", type=date.fromisoformat, help="首次執行時從此日開始回補（YYYY-MM-DD）")
     news = commands.add_parser("news", help="收集 Google 新聞，啟用 sentiment 時再用 Claude 打分")
@@ -146,12 +147,12 @@ def news_command(args, settings: dict, universe: dict) -> None:
 
 def sweep_command(args, settings: dict, universe: dict) -> None:
     start, end = period_range(settings["backtest"], args.period)
-    grid = load_yaml(CONFIG_DIR / f"sweep_{args.profile}.yaml")
-    dataset = load_dataset(settings, universe, end)
-    table = run_sweep(dataset, settings, grid, pd.Timestamp(start), pd.Timestamp(end))
+    grid = load_yaml(CONFIG_DIR / f"{args.grid}.yaml")
+    raw = load_raw(settings, universe, end)
+    table = run_sweep(raw, settings, universe, grid, pd.Timestamp(start), pd.Timestamp(end))
     out_dir = resolve_path(settings["data"]["reports_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"sweep_{args.profile}_{args.period}.csv"
+    path = out_dir / f"{args.grid}_{args.period}.csv"
     table.to_csv(path, index=False)
     print(table.head(10).round(3).to_string(index=False))
     print(f"完整結果：{path}")

@@ -31,7 +31,8 @@
 | T14 | `data/chips.py`、`signals/chips.py` | FinMind 三大法人買賣超；籌碼分數（匿名額度用完時略過，可設 `FINMIND_TOKEN`） |
 | T15 | `data/news.py` | Google 新聞 RSS → `NewsItem`，每日存檔、同日合併 |
 | T16 | `signals/sentiment.py` | Claude 結構化打分並存檔；每日分數與否決旗標接入選股 |
-| T19 | `backtest/sweep.py`、`config/sweep_etf.yaml` | 參數掃描；ETF 出場參數調校（[backtest_etf.md](backtest_etf.md)） |
+| T19 | `backtest/sweep.py` | 參數掃描；ETF 出場參數調校 |
+| T24 | `backtest/sweep.py`、`config/sweep_etf_*.yaml` | 掃描支援任意參數（每組重算訊號）；進場型態可設定（新增趨勢型態）；ETF 20 年分階段校正（[backtest_etf.md](backtest_etf.md)） |
 
 ## 下一步
 

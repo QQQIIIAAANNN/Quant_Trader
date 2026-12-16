@@ -1,5 +1,6 @@
 """組裝各市場的 MarketData：抓資料 → 指標 → 訊號 → 對齊日曆。"""
 
+from dataclasses import dataclass
 from datetime import date
 
 import pandas as pd
@@ -16,8 +17,22 @@ from quant_trader.signals.supply_chain import chain_strength
 from quant_trader.signals.timing import align_next_day, align_same_day
 
 
+@dataclass
+class RawData:
+    """連網取得的原始資料。參數掃描時只抓一次，每組參數各自重算訊號。"""
+
+    bars: dict[str, pd.DataFrame]
+    macro: dict[str, pd.Series]
+    flows: dict[str, pd.DataFrame]
+    news_scores: pd.DataFrame | None
+
+
 def load_dataset(settings: dict, universe: dict, end: date) -> dict[Market, MarketData]:
-    """從 settings.data.history_start 抓到 end，組成台股、美股兩份 MarketData。
+    return build_dataset(load_raw(settings, universe, end), settings, universe)
+
+
+def load_raw(settings: dict, universe: dict, end: date) -> RawData:
+    """從 settings.data.history_start 抓到 end。
 
     end 為今天或之後時不使用快取（當日資料可能尚未收盤）。
     """
@@ -28,8 +43,6 @@ def load_dataset(settings: dict, universe: dict, end: date) -> dict[Market, Mark
     benchmarks = list(settings["backtest"]["benchmarks"].values())
     tickers = tradable_tickers(universe) + leaders + benchmarks + [indices["us"], indices["tw"]]
 
-    bars = fetch_many(tickers, start, end, cache_dir)
-    macro = fetch_macro(universe, start, end, cache_dir)
     flows = {}
     if settings["chips"]["enabled"]:
         tw_tickers = [t for t in tradable_tickers(universe) if market_of(t) is Market.TW]
@@ -37,8 +50,18 @@ def load_dataset(settings: dict, universe: dict, end: date) -> dict[Market, Mark
     news_scores = None
     if settings["sentiment"]["enabled"]:
         news_scores = load_scores(resolve_path(settings["data"]["news_scores_dir"]))
+    return RawData(
+        bars=fetch_many(tickers, start, end, cache_dir),
+        macro=fetch_macro(universe, start, end, cache_dir),
+        flows=flows,
+        news_scores=news_scores,
+    )
+
+
+def build_dataset(raw: RawData, settings: dict, universe: dict) -> dict[Market, MarketData]:
     return {
-        market: build_market_data(market, bars, macro, settings, universe, flows, news_scores) for market in Market
+        market: build_market_data(market, raw.bars, raw.macro, settings, universe, raw.flows, raw.news_scores)
+        for market in Market
     }
 
 

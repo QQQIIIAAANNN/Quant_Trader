@@ -71,16 +71,40 @@ def test_risk_off_blocks_new_entries(synthetic_data):
 def test_expand_grid_and_overrides(etf_profile):
     combos = expand_grid({"risk.a": [1, 2], "risk.b": [None]})
     assert combos == [{"risk.a": 1, "risk.b": None}, {"risk.a": 2, "risk.b": None}]
-    with pytest.raises(ValueError):
-        expand_grid({"technical.ma_short": [10]})
-    merged = apply_overrides(etf_profile[0], {"risk.max_holding_days": None})
+    merged = apply_overrides(etf_profile[0], {"risk.max_holding_days": None, "regime.exposure_cap.NEUTRAL": 1.0})
     assert merged["risk"]["max_holding_days"] is None
     assert merged["risk"]["initial_stop_atr"] == etf_profile[0]["risk"]["initial_stop_atr"]
+    assert merged["regime"]["exposure_cap"] == {**etf_profile[0]["regime"]["exposure_cap"], "NEUTRAL": 1.0}
 
 
-def test_run_sweep_ranks_by_mean_sharpe(synthetic_data):
-    dataset, settings = synthetic_data
-    calendar = dataset[Market.US].calendar
-    table = run_sweep(dataset, settings, {"risk.trend_break_days": [2, None]}, calendar[210], calendar[-1])
-    assert len(table) == 2
+def test_run_sweep_rebuilds_signals_per_combo(etf_profile, synthetic_raw):
+    settings, universe = etf_profile
+    calendar = synthetic_raw.bars["SPY"].index
+    grid = {"technical.setups": [["breakout"], ["trend"]], "risk.trend_break_days": [2, None]}
+    table = run_sweep(synthetic_raw, settings, universe, grid, calendar[210], calendar[-1])
+    assert len(table) == 4
     assert table["mean_sharpe"].is_monotonic_decreasing
+    trades = table.groupby(table["technical.setups"].map(tuple))["us_trade_count"].max()
+    assert trades[("trend",)] > trades[("breakout",)], "trend 型態不等型態確認，交易應較多"
+
+
+def test_account_starts_when_instrument_is_listed(synthetic_data):
+    dataset, settings = synthetic_data
+    data = dataset[Market.TW]
+    late = data.bars["0050.TW"].copy()
+    late.loc[late.index < data.calendar[300], "close"] = math.nan
+    shifted = replace(data, bars={"0050.TW": late})
+    result = simulate(shifted, settings, data.calendar[0], data.calendar[-1], 100_000)
+    assert result.equity.index[0] == data.calendar[300]
+
+
+def test_chain_filter_can_be_disabled(synthetic_data):
+    dataset, settings = synthetic_data
+    data = dataset[Market.TW]
+    weak_chain = {t: pd.Series(-1.0, index=data.calendar) for t in data.bars}
+    weak = replace(data, chain=weak_chain)
+    start, end = data.calendar[210], data.calendar[-1]
+    with_filter = apply_overrides(settings, {"supply_chain.min_strength": 0.0})
+    assert not simulate(weak, with_filter, start, end, 100_000).trades
+    no_filter = apply_overrides(settings, {"supply_chain.min_strength": None})
+    assert simulate(weak, no_filter, start, end, 100_000).trades

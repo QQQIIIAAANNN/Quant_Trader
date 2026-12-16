@@ -1,0 +1,7 @@
+# 結構掃描：哪些層對大盤 ETF 有用，其餘參數沿用 settings_etf.yaml。只能用樣本內期間選參數
+# python -m quant_trader.cli sweep --grid sweep_etf_structure --period is
+technical.setups: [[pullback, breakout], [pullback], [breakout], [trend]]
+supply_chain.min_strength: [0.0, null]       # null：台股不看美股龍頭強弱
+regime.risk_off_max: [-2, -6]                # -6：分數最低 -5，等於不進入 RISK_OFF
+regime.exposure_cap.NEUTRAL: [0.6, 1.0]
+risk.risk_per_trade: [0.02, 0.05]

@@ -1,5 +1,14 @@
 # ETF 回測：只覆寫與個股不同的參數，其餘沿用 settings.yaml
-# 出場參數由 T19 樣本內掃描選出（config/sweep_etf.yaml，見 docs/backtest_etf.md）
+# 參數由 20 年樣本內分階段掃描選出（config/sweep_etf_structure.yaml、sweep_etf_trend.yaml、sweep_etf_exits.yaml，見 docs/backtest_etf.md）
+
+technical:
+  setups: [trend]
+  ma_short: 50
+  ma_long: 200
+  ma_slope_window: 20
+
+supply_chain:
+  min_strength: null
 
 risk:
   risk_per_trade: 0.02
@@ -9,8 +18,10 @@ risk:
   initial_stop_atr: 3.0
   trailing_stop_atr: 4.0
   trend_break_days: null
-  max_holding_days: 40
+  max_holding_days: null
 
+# 20 年：樣本內含 2008 金融海嘯、2011 歐債、2015 陸股；樣本外含 2018、2020 疫情、2022 升息、2025 關稅
+# 0050.TW 在 Yahoo 從 2009 年才有資料，台股帳戶從有收盤價的第一天開始（均線暖身期空手）
 backtest:
-  in_sample: ["2010-01-01", "2017-12-31"]
-  out_of_sample: ["2018-01-01", "2026-11-30"]
+  in_sample: ["2007-01-01", "2016-12-31"]
+  out_of_sample: ["2017-01-01", "2026-11-30"]

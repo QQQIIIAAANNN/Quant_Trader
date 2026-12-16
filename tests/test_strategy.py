@@ -4,9 +4,10 @@ import pandas as pd
 import pytest
 
 from quant_trader.config import load_profile
-from quant_trader.models import ExitReason, Market, Position, Regime
+from quant_trader.models import ExitReason, Market, Position, Regime, Setup
 from quant_trader.strategy.rules import exit_reason, initial_stop, update_stop
 from quant_trader.strategy.scoring import rank_candidates
+from quant_trader.strategy.selection import matched_setup
 from quant_trader.strategy.sizing import has_slot, position_size
 
 
@@ -69,3 +70,10 @@ def test_disabled_rules_never_fire(risk):
     disabled = {**risk, "trend_break_days": None, "max_holding_days": None}
     old = _position(holding_days=1000)
     assert exit_reason(old, _recent([99, 98], [100, 100]), disabled) is None
+
+
+def test_matched_setup_follows_configured_order():
+    row = pd.Series({"pullback": False, "breakout": True})
+    assert matched_setup(row, ["pullback", "breakout"]) is Setup.BREAKOUT
+    assert matched_setup(row, ["pullback"]) is None
+    assert matched_setup(row, ["pullback", "trend"]) is Setup.TREND

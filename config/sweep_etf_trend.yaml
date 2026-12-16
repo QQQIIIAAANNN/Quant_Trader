@@ -1,0 +1,6 @@
+# 趨勢前提的均線長度（收盤 > 長均線、短均線 > 長均線、長均線斜率 > 0），其餘參數沿用 settings_etf.yaml。只能用樣本內期間選參數
+# python -m quant_trader.cli sweep --grid sweep_etf_trend --period is
+technical.ma_short: [10, 20, 50]
+technical.ma_long: [60, 120, 200]
+technical.ma_slope_window: [10, 20]
+regime.exposure_cap.NEUTRAL: [0.6, 1.0]
