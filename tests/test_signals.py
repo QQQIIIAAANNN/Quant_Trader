@@ -3,9 +3,8 @@ import pandas as pd
 import pytest
 
 from conftest import make_ohlcv
-from quant_trader.config import load_profile
 from quant_trader.models import Market, Regime
-from quant_trader.signals import regime, technical
+from quant_trader.signals import candles, regime, technical
 from quant_trader.signals.supply_chain import chain_strength
 from quant_trader.signals.timing import align_next_day, align_same_day
 
@@ -19,9 +18,9 @@ def test_align_next_day_uses_only_prior_dates():
 
 
 @pytest.fixture
-def technical_params():
-    """基準參數（MA20／MA60），合成序列長度依此設計。"""
-    return load_profile("stocks")[0]["technical"]
+def technical_params(base_settings):
+    """預設參數（MA20／MA60），合成序列長度依此設計。"""
+    return base_settings["technical"]
 
 
 def _signals(closes, params, volume=None):
@@ -54,6 +53,45 @@ def test_pullback_then_reversal(technical_params):
     df = _signals(closes, technical_params)
     assert df["rsi"].iloc[-3] < technical_params["pullback"]["rsi_below"]
     assert df["pullback"].iloc[-1]
+
+
+def test_macd_momentum_follows_trend(technical_params):
+    up = _signals(np.linspace(100, 160, 120), technical_params)
+    down = _signals(np.linspace(160, 100, 120), technical_params)
+    assert up["macd_dif"].iloc[-1] > 0 and up["macd_ok"].iloc[-1]
+    assert not down["macd_ok"].iloc[-1]
+
+
+def test_kd_bounds_and_golden_cross(technical_params):
+    closes = list(np.linspace(100, 80, 30)) + list(np.linspace(80, 90, 10))
+    df = _signals(closes, technical_params)
+    assert df[["k", "d"]].dropna().stack().between(0, 100).all()
+    crosses = df.index[df["kd_cross"]]
+    assert len(crosses) == 1 and df.at[crosses[0], "k"] > df.at[crosses[0], "d"]
+
+
+def test_bollinger_bands_and_breakout(technical_params):
+    closes = [100.0, 101.0] * 15 + [110.0]
+    df = _signals(closes, technical_params)
+    last = df.iloc[-1]
+    assert last["bb_upper"] - last["bb_mid"] == pytest.approx(last["bb_mid"] - last["bb_lower"])
+    assert last["bb_breakout"] and not df["bb_breakout"].iloc[:-1].any()
+
+
+def test_candle_patterns():
+    bars = pd.DataFrame(
+        {
+            "open": [10.0, 9.0, 10.0, 10.0, 10.0],
+            "high": [10.2, 10.6, 10.1, 11.5, 10.3],
+            "low": [9.4, 8.9, 8.8, 9.9, 9.9],
+            "close": [9.5, 10.5, 10.05, 10.1, 10.05],
+            "atr": [1.0] * 5,
+        }
+    )
+    assert candles.bullish_engulfing(bars).tolist() == [False, True, False, False, False]
+    assert candles.hammer(bars, 2.0).tolist() == [False, False, True, False, False]
+    assert candles.shooting_star(bars, 2.0).tolist() == [False, False, False, True, False]
+    assert candles.long_body(bars, 1.0, up=True).tolist() == [False, True, False, False, False]
 
 
 def test_rsi_bounds(technical_params):

@@ -1,0 +1,11 @@
+# 個股回測：只覆寫與預設（settings.yaml）不同的參數
+# 由 20 年樣本內分階段掃描選出（config/sweep_stocks_*.yaml，見 docs/backtest_stocks.md）
+
+technical:
+  filters: [macd]            # MACD 動能前提取代均線趨勢前提
+  macd_above_zero: false     # 只要求 DIF > 訊號線
+
+risk:
+  trailing_stop_atr: 5.0
+  trend_break_days: null
+  max_holding_days: null

@@ -1,5 +1,6 @@
 """日 K 行情（台股、美股、指數、匯率皆用 yfinance 代號）。"""
 
+import logging
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -7,6 +8,8 @@ import pandas as pd
 import yfinance as yf
 
 from quant_trader.data.store import cached
+
+log = logging.getLogger(__name__)
 
 COLUMNS = ["open", "high", "low", "close", "volume"]
 PRICE_COLUMNS = ["open", "high", "low", "close"]
@@ -74,9 +77,13 @@ def repair_split_gaps(ohlcv: pd.DataFrame) -> pd.DataFrame:
 
 def fetch_many(tickers: list[str], start: date, end: date, cache_dir: Path | None) -> dict[str, pd.DataFrame]:
     """批次抓取，經由 store.cached 快取原始資料，讀出時清理異常價格與漏調的拆股。"""
-    return {
-        ticker: clean_ohlcv(
-            cached(f"ohlcv_{ticker}_{start}_{end}", lambda t=ticker: fetch_ohlcv(t, start, end), cache_dir)
-        )
-        for ticker in dict.fromkeys(tickers)
-    }
+    return {ticker: clean_ohlcv(_fetch_cached(ticker, start, end, cache_dir)) for ticker in dict.fromkeys(tickers)}
+
+
+def _fetch_cached(ticker: str, start: date, end: date, cache_dir: Path | None) -> pd.DataFrame:
+    """查無行情時回傳空表（例：6669.TW 2017 年才上市），回測視為不可交易；空表不寫入快取。"""
+    try:
+        return cached(f"ohlcv_{ticker}_{start}_{end}", lambda: fetch_ohlcv(ticker, start, end), cache_dir)
+    except ValueError:
+        log.warning("%s 在 %s～%s 查無行情，視為未上市", ticker, start, end)
+        return pd.DataFrame(columns=COLUMNS, index=pd.DatetimeIndex([], name="date"), dtype=float)

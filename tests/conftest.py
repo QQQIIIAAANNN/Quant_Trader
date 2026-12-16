@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from quant_trader.backtest.dataset import RawData, build_dataset
-from quant_trader.config import load_profile
+from quant_trader.config import CONFIG_DIR, load_profile, load_yaml
 
 
 def make_ohlcv(closes, start="2020-01-01", volume=1_000_000.0) -> pd.DataFrame:
@@ -19,6 +19,12 @@ def make_ohlcv(closes, start="2020-01-01", volume=1_000_000.0) -> pd.DataFrame:
             "volume": volume,
         }
     )
+
+
+@pytest.fixture
+def base_settings() -> dict:
+    """預設參數 settings.yaml（不含 profile 覆寫）。"""
+    return load_yaml(CONFIG_DIR / "settings.yaml")
 
 
 @pytest.fixture

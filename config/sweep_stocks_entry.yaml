@@ -1,0 +1,4 @@
+# 個股進場掃描：前提（全部成立）× 進場型態（任一成立），出場沿用 settings.yaml。只能用樣本內期間選參數
+# python -m quant_trader.cli --profile stocks sweep --grid sweep_stocks_entry --period is
+technical.filters: [[trend], [macd], [trend, macd], [trend, candle], [trend, macd, candle]]
+technical.setups: [[pullback, breakout], [bb_breakout], [bb_pullback], [kd_cross], [candle], [trend]]

@@ -58,6 +58,15 @@ def load_raw(settings: dict, universe: dict, end: date) -> RawData:
     )
 
 
+def snapshot_end(settings: dict) -> date:
+    """回測與掃描一律抓到樣本外終點，樣本內外共用同一份資料快照。
+
+    Yahoo 還原價每次下載約有 1e-6 的相對誤差，分開下載會讓台股平盤的比較結果不一致。
+    訊號只用當日以前的資料，模擬也停在各期間終點，多抓的資料不會被看到。
+    """
+    return pd.Timestamp(settings["backtest"]["out_of_sample"][1]).date()
+
+
 def build_dataset(raw: RawData, settings: dict, universe: dict) -> dict[Market, MarketData]:
     return {
         market: build_market_data(market, raw.bars, raw.macro, settings, universe, raw.flows, raw.news_scores)

@@ -12,12 +12,12 @@ def test_all_modules_import():
 
 
 def test_etf_profile_overrides_only_given_keys():
-    stocks, _ = load_profile("stocks")
+    base = load_yaml(CONFIG_DIR / "settings.yaml")
     etf, universe = load_profile("etf")
     assert etf["risk"]["max_positions"] == 2
-    assert etf["risk"]["trailing_stop_atr_risk_off"] == stocks["risk"]["trailing_stop_atr_risk_off"]
+    assert etf["risk"]["trailing_stop_atr_risk_off"] == base["risk"]["trailing_stop_atr_risk_off"]
     override = load_yaml(CONFIG_DIR / "settings_etf.yaml")["technical"]
-    inherited = {k: v for k, v in stocks["technical"].items() if k not in override}
+    inherited = {k: v for k, v in base["technical"].items() if k not in override}
     assert {k: etf["technical"][k] for k in inherited} == inherited
     assert set(tradable_tickers(universe)) == {"SPY", "QQQ", "0050.TW"}
 

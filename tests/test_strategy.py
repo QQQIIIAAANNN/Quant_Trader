@@ -3,7 +3,6 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from quant_trader.config import load_profile
 from quant_trader.models import ExitReason, Market, Position, Regime, Setup
 from quant_trader.strategy.rules import exit_reason, initial_stop, update_stop
 from quant_trader.strategy.scoring import rank_candidates
@@ -12,9 +11,9 @@ from quant_trader.strategy.sizing import has_slot, position_size
 
 
 @pytest.fixture
-def risk():
-    """基準（個股）設定：初始停損 2×ATR、移動停損 3×ATR、趨勢破壞 2 日。"""
-    return load_profile("stocks")[0]["risk"]
+def risk(base_settings):
+    """預設：初始停損 2×ATR、移動停損 3×ATR、趨勢破壞 2 日。"""
+    return base_settings["risk"]
 
 
 def _position(**overrides) -> Position:
@@ -73,7 +72,15 @@ def test_disabled_rules_never_fire(risk):
 
 
 def test_matched_setup_follows_configured_order():
-    row = pd.Series({"pullback": False, "breakout": True})
+    row = pd.Series({"trend_ok": True, "pullback": False, "breakout": True})
     assert matched_setup(row, ["pullback", "breakout"]) is Setup.BREAKOUT
     assert matched_setup(row, ["pullback"]) is None
     assert matched_setup(row, ["pullback", "trend"]) is Setup.TREND
+
+
+def test_signal_exits_follow_configuration(risk):
+    recent = _recent([110, 111], [100, 100]).assign(kd_dead=[False, True], bearish_candle=[False, False])
+    assert exit_reason(_position(), recent, {**risk, "exit_signals": ["kd_dead"]}) is ExitReason.KD_DEAD
+    assert exit_reason(_position(), recent, {**risk, "exit_signals": ["bearish_candle"]}) is None
+    stopped = recent.assign(close=[110, 89])
+    assert exit_reason(_position(), stopped, {**risk, "exit_signals": ["kd_dead"]}) is ExitReason.INITIAL_STOP

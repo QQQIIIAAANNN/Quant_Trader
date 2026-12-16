@@ -11,7 +11,7 @@ from datetime import date
 import pandas as pd
 
 from quant_trader.backtest.costs import trade_cost
-from quant_trader.backtest.dataset import load_dataset
+from quant_trader.backtest.dataset import load_dataset, snapshot_end
 from quant_trader.backtest.metrics import buy_and_hold, summarize
 from quant_trader.config import is_etf
 from quant_trader.models import (
@@ -82,7 +82,7 @@ class BacktestResult:
 
 
 def run_backtest(settings: dict, universe: dict, start: date, end: date) -> BacktestResult:
-    dataset = load_dataset(settings, universe, end)
+    dataset = load_dataset(settings, universe, snapshot_end(settings))
     result = BacktestResult({}, {}, {}, {})
     for market, data in dataset.items():
         initial = settings["capital"][market.value.lower()]["initial"]

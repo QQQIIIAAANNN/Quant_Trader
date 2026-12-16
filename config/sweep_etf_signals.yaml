@@ -1,0 +1,5 @@
+# ETF：MACD 前提、布林／KD／K 線進場與訊號出場，其餘沿用 settings_etf.yaml。只能用樣本內期間選參數
+# python -m quant_trader.cli sweep --grid sweep_etf_signals --period is
+technical.filters: [[trend], [trend, macd], [macd]]
+technical.setups: [[trend], [bb_breakout], [bb_pullback], [kd_cross], [candle]]
+risk.exit_signals: [[], [kd_dead], [macd_dead], [bearish_candle]]

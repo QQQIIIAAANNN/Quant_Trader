@@ -4,8 +4,8 @@
 
 - 策略規則：[docs/strategy.md](docs/strategy.md)
 - 實作任務：[docs/tasks.md](docs/tasks.md)
-- ETF 回測結果：[docs/backtest_etf.md](docs/backtest_etf.md)
-- 參數：`config/settings.yaml`（ETF 覆寫 `config/settings_etf.yaml`）
+- 回測結果：[ETF](docs/backtest_etf.md)、[個股](docs/backtest_stocks.md)
+- 參數：`config/settings.yaml`（覆寫：ETF `config/settings_etf.yaml`、個股 `config/settings_stocks.yaml`）；掃描範圍 `config/sweep_*.yaml`
 - 股票池：`config/universe.yaml`（個股）、`config/universe_etf.yaml`（市值型 ETF）
 
 ## 結構

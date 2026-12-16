@@ -108,3 +108,13 @@ def test_chain_filter_can_be_disabled(synthetic_data):
     assert not simulate(weak, with_filter, start, end, 100_000).trades
     no_filter = apply_overrides(settings, {"supply_chain.min_strength": None})
     assert simulate(weak, no_filter, start, end, 100_000).trades
+
+
+def test_filters_must_all_hold(synthetic_data):
+    dataset, settings = synthetic_data
+    data = dataset[Market.US]
+    no_momentum = {t: bars.assign(macd_ok=False) for t, bars in data.bars.items()}
+    start, end = data.calendar[210], data.calendar[-1]
+    gated = apply_overrides(settings, {"technical.filters": ["trend", "macd"]})
+    assert simulate(data, gated, start, end, 100_000).trades
+    assert not simulate(replace(data, bars=no_momentum), gated, start, end, 100_000).trades

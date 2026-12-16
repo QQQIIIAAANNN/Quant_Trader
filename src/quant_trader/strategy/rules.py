@@ -18,11 +18,15 @@ def update_stop(position: Position, atr: float, regime: Regime, params: dict) ->
 
 
 def exit_reason(position: Position, recent: pd.DataFrame, params: dict) -> ExitReason | None:
-    """recent：含 close、ma_short、截至今日的近期日 K。未觸發則回傳 None。"""
-    close = recent["close"].iloc[-1]
-    if close <= position.stop_price:
+    """recent：截至今日的近期日 K（含 ma_short 與出場訊號欄）。依停損 → 訊號 → 趨勢破壞 → 時間停損判斷。"""
+    today = recent.iloc[-1]
+    if today["close"] <= position.stop_price:
         raised = position.stop_price > position.initial_stop
         return ExitReason.TRAILING_STOP if raised else ExitReason.INITIAL_STOP
+
+    for name in params["exit_signals"]:
+        if today[name]:
+            return ExitReason(name.upper())
 
     days = params["trend_break_days"]  # None：停用
     tail = recent.tail(days or 0)

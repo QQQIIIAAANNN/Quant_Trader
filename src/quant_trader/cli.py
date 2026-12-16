@@ -8,7 +8,7 @@ import anthropic
 import pandas as pd
 import requests
 
-from quant_trader.backtest.dataset import load_dataset, load_raw
+from quant_trader.backtest.dataset import load_dataset, load_raw, snapshot_end
 from quant_trader.backtest.html_report import write_html_report
 from quant_trader.backtest.engine import run_backtest
 from quant_trader.backtest.report import summary_markdown, write_report
@@ -148,7 +148,7 @@ def news_command(args, settings: dict, universe: dict) -> None:
 def sweep_command(args, settings: dict, universe: dict) -> None:
     start, end = period_range(settings["backtest"], args.period)
     grid = load_yaml(CONFIG_DIR / f"{args.grid}.yaml")
-    raw = load_raw(settings, universe, end)
+    raw = load_raw(settings, universe, snapshot_end(settings))
     table = run_sweep(raw, settings, universe, grid, pd.Timestamp(start), pd.Timestamp(end))
     out_dir = resolve_path(settings["data"]["reports_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)

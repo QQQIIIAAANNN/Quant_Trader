@@ -37,8 +37,14 @@ technical:
   ma_slope_window: 10
   atr_window: 14
   rsi_window: 14
-  # 啟用的進場型態，依序比對：pullback、breakout；trend＝趨勢前提成立即進場
-  setups: [pullback, breakout]
+  # 進場條件名稱：trend、macd、pullback、breakout、bb_breakout、bb_pullback、kd_cross、candle（規則見 docs/strategy.md L3）
+  filters: [trend]               # 全部成立才列入候選
+  setups: [pullback, breakout]   # 依序比對，任一成立即進場
+  macd_periods: { fast: 12, slow: 26, signal: 9 }
+  macd_above_zero: true          # macd 條件另需 DIF > 0
+  bollinger: { window: 20, width: 2.0, touch_lookback: 3 }
+  kd: { window: 9, smooth: 3, cross_below: 50, dead_above: 80 }
+  candle: { shadow_ratio: 2.0, long_body_atr: 1.0 }
   pullback:
     rsi_below: 45
     rsi_lookback: 5
@@ -77,12 +83,15 @@ risk:
   trailing_stop_atr_risk_off: 1.5
   trend_break_days: 2
   max_holding_days: 40
+  exit_signals: []   # 訊號出場：kd_dead、macd_dead、bb_mid_break、bearish_candle
 
 costs:
   tw: { commission: 0.001425, discount: 0.6, min_fee: 20, tax_stock: 0.003, tax_etf: 0.001, slippage: 0.001 }
   us: { commission: 0.0, slippage: 0.0005 }
 
+# 20 年：樣本內含 2008 金融海嘯、2011 歐債、2015 陸股；樣本外含 2018、2020 疫情、2022 升息、2025 關稅
+# 標的上市前不交易；帳戶從有收盤價的第一天開始（例：0050.TW 在 Yahoo 從 2009 年才有資料）
 backtest:
-  in_sample: ["2015-01-01", "2021-12-31"]
-  out_of_sample: ["2022-01-01", "2025-12-31"]
+  in_sample: ["2007-01-01", "2016-12-31"]
+  out_of_sample: ["2017-01-01", "2026-11-30"]
   benchmarks: { TW: "0050.TW", US: SPY }

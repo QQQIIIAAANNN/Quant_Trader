@@ -1,0 +1,6 @@
+# 個股出場掃描：訊號出場 × 停損與持有規則（null = 停用），進場沿用 settings.yaml。只能用樣本內期間選參數
+# python -m quant_trader.cli --profile stocks sweep --grid sweep_stocks_exits --period is
+risk.exit_signals: [[], [kd_dead], [macd_dead], [bb_mid_break], [bearish_candle]]
+risk.trend_break_days: [2, null]
+risk.trailing_stop_atr: [3.0, 5.0]
+risk.max_holding_days: [40, null]

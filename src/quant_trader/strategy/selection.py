@@ -3,23 +3,26 @@
 import pandas as pd
 
 from quant_trader.models import Candidate, Market, MarketData, Setup
+from quant_trader.signals.technical import CONDITION_COLUMNS
 from quant_trader.strategy.scoring import rank_candidates
 
 
 def select_candidates(data: MarketData, day: pd.Timestamp, held: set[str], settings: dict) -> list[Candidate]:
-    """通過趨勢前提 + 任一啟用的進場型態（台股另需產業鏈強度 > 門檻、未被消息否決），依綜合評分排序。
+    """technical.filters 全部成立 + technical.setups 任一成立（台股另需產業鏈強度 > 門檻、未被消息否決），依綜合評分排序。
 
     min_strength 為 null 時不檢查產業鏈強度。
     """
     rows = {ticker: bars.loc[day] for ticker, bars in data.bars.items() if pd.notna(bars.at[day, "close"])}
     relative_strength = pd.Series({t: row["rs_return"] for t, row in rows.items()}, dtype=float).rank(pct=True)
     min_chain = settings["supply_chain"]["min_strength"]
-    setups = settings["technical"]["setups"]
+    filters, setups = settings["technical"]["filters"], settings["technical"]["setups"]
 
     factors = {}
     for ticker, row in rows.items():
         setup = matched_setup(row, setups)
-        if ticker in held or not row["trend_ok"] or setup is None:
+        if ticker in held or setup is None or not all(row[CONDITION_COLUMNS[name]] for name in filters):
+            continue
+        if pd.isna(row["atr"]):  # 剛上市、ATR 未齊備時無法設停損
             continue
         chain = float(data.chain[ticker].get(day, 0.0))
         if data.market is Market.TW and min_chain is not None and chain <= min_chain:
@@ -53,8 +56,8 @@ def select_candidates(data: MarketData, day: pd.Timestamp, held: set[str], setti
 
 
 def matched_setup(row: pd.Series, setups: list[str]) -> Setup | None:
-    """依設定順序回傳第一個成立的型態。trend：只要趨勢前提成立就進場（不等拉回或突破）。"""
+    """依設定順序回傳第一個成立的型態。"""
     for name in setups:
-        if name == "trend" or row[name]:
+        if row[CONDITION_COLUMNS[name]]:
             return Setup(name.upper())
     return None
