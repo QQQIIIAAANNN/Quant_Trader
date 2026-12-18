@@ -35,6 +35,7 @@
 | T24 | `backtest/sweep.py`、`config/sweep_etf_*.yaml` | 掃描支援任意參數（每組重算訊號）；進場型態可設定（新增趨勢型態）；ETF 20 年分階段校正（[backtest_etf.md](backtest_etf.md)） |
 | T25 | `signals/technical.py`、`signals/candles.py`、`strategy/selection.py`、`strategy/rules.py` | MACD 動能前提；布林、KD、K 線進場；訊號出場；個股 20 年校正（[backtest_stocks.md](backtest_stocks.md)） |
 | T26 | `backtest/dataset.py`、`data/market.py`、`signals/prices.py` | 回測共用單一資料快照；未上市標的略過；跨日價格比較容許下載誤差 |
+| T27 | `research/kronos/` | Kronos 零樣本 5 日預測評估：無穩定預測力，不接入策略（[backtest_kronos.md](backtest_kronos.md)） |
 
 ## 下一步
 

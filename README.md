@@ -4,7 +4,7 @@
 
 - 策略規則：[docs/strategy.md](docs/strategy.md)
 - 實作任務：[docs/tasks.md](docs/tasks.md)
-- 回測結果：[ETF](docs/backtest_etf.md)、[個股](docs/backtest_stocks.md)
+- 回測結果：[ETF](docs/backtest_etf.md)、[個股](docs/backtest_stocks.md)、[Kronos 評估](docs/backtest_kronos.md)
 - 參數：`config/settings.yaml`（覆寫：ETF `config/settings_etf.yaml`、個股 `config/settings_stocks.yaml`）；掃描範圍 `config/sweep_*.yaml`
 - 股票池：`config/universe.yaml`（個股）、`config/universe_etf.yaml`（市值型 ETF）
 
