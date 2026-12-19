@@ -214,6 +214,7 @@ def _review_positions(
         if pd.isna(row["close"]):
             continue
         position.last_price = float(row["close"])
+        position.last_price_day = day.date()
         position.holding_days += 1
         reason = exit_reason(position, bars.loc[:day].tail(risk["trend_break_days"] or 1), risk)
         if reason:
@@ -237,7 +238,8 @@ def _plan_entries(
     for candidate in select_candidates(data, day, set(account.positions), settings):
         if not has_slot(open_count, chain_counts, candidate.chain, settings["risk"]):
             continue
-        planned.append(PlannedEntry(candidate, regime))
+        close = float(data.bars[candidate.ticker].at[day, "close"])
+        planned.append(PlannedEntry(candidate, regime, close))
         open_count += 1
         chain_counts[candidate.chain] += 1
     return planned

@@ -41,3 +41,53 @@ def test_paper_in_chunks_matches_backtest(synthetic_data, tmp_path):
 def _until(data, day):
     """只看得到 day 以前的資料（模擬當時的執行環境）。"""
     return replace(data, calendar=data.calendar[data.calendar <= day])
+
+
+def test_rebase_preserves_value_and_real_gap(synthetic_data, tmp_path):
+    from quant_trader.models import Position, Regime
+
+    dataset, settings = synthetic_data
+    data = dataset[Market.US]
+    before, after = data.calendar[-2:]
+    data.regime.at[after] = Regime.RISK_OFF
+    bars = data.bars["SPY"]
+    path = tmp_path / "us.json"
+    for factor in (0.5, 2, 0.98, 1):
+        account = load_account(tmp_path / "empty", Market.US, 0)
+        account.last_day = before.date()
+        account.positions["SPY"] = Position("SPY", Market.US, 100, before.date(), 100, 1, 90, 90, 100, 100)
+        bars.at[before, "close"] = 100 * factor
+        bars.at[after, "close"] = (80 if factor == 1 else 100) * factor
+        bars.at[after, "atr"] = 10 * factor
+        run_paper(account, data, settings, FAR_FUTURE)
+        save_account(account, path)
+        resumed = load_account(path, Market.US, 0)
+        run_paper(resumed, data, settings, FAR_FUTURE)
+        p = resumed.positions["SPY"]
+        assert p.shares == 100 / factor
+        assert p.entry_price == 100 * factor and p.initial_stop == 90 * factor
+        assert p.last_price_day == after.date()
+        assert resumed.equity() == (8000 if factor == 1 else 10000)
+        assert bool(resumed.pending_exits) == (factor == 1)
+
+
+def test_missing_anchor_and_pending_atr(synthetic_data, tmp_path):
+    import pytest
+    from quant_trader.models import Candidate, PlannedEntry, Setup, Regime
+
+    dataset, settings = synthetic_data
+    data = dataset[Market.US]
+    before, after = data.calendar[-2:]
+    bars = data.bars["SPY"]
+    account = load_account(tmp_path / "empty", Market.US, 100000)
+    account.last_day = before.date()
+    c = Candidate("SPY", Market.US, Setup.TREND, 1, 4)
+    account.pending_entries = [PlannedEntry(c, Regime.RISK_ON, 100)]
+    bars.at[before, "close"] = float("nan")
+    with pytest.raises(ValueError, match="還原價"):
+        run_paper(account, data, settings, FAR_FUTURE)
+    assert account.last_day == before.date()
+    bars.at[before, "close"] = 50
+    bars.loc[after, ["open", "close"]] = 50
+    run_paper(account, data, settings, FAR_FUTURE)
+    assert account.positions["SPY"].initial_stop == 50 - 2 * settings["risk"]["initial_stop_atr"]

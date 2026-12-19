@@ -69,7 +69,7 @@ class Candidate:
 class Position:
     ticker: str
     market: Market
-    shares: int
+    shares: int | float  # 模擬盤含息再投資後可有零股
     entry_date: date
     entry_price: float
     entry_cost: float
@@ -79,6 +79,7 @@ class Position:
     last_price: float
     chain: str | None = None
     holding_days: int = 0
+    last_price_day: date | None = None
 
     @property
     def market_value(self) -> float:
@@ -99,7 +100,7 @@ class Trade:
 
     ticker: str
     market: Market
-    shares: int
+    shares: int | float  # 模擬盤含息再投資後可有零股
     entry_date: date
     entry_price: float
     exit_date: date
@@ -120,7 +121,7 @@ class Fill:
     day: date
     ticker: str
     side: Side
-    shares: int
+    shares: int | float  # 模擬盤含息再投資後可有零股
     price: float
     cost: float
     reason: str
@@ -141,6 +142,7 @@ class PlannedEntry:
 
     candidate: Candidate
     regime: Regime
+    reference_close: float | None = None
 
 
 @dataclass(frozen=True)

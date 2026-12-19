@@ -4,7 +4,8 @@
 """
 
 import json
-from dataclasses import asdict, fields, is_dataclass
+import math
+from dataclasses import asdict, fields, is_dataclass, replace
 from datetime import date, datetime, timedelta
 from enum import Enum
 from pathlib import Path
@@ -13,6 +14,7 @@ import pandas as pd
 
 from quant_trader.backtest.engine import Account, BacktestResult, account_result, step_day
 from quant_trader.backtest.metrics import buy_and_hold, summarize
+from quant_trader.signals.prices import PRICE_TOLERANCE
 from quant_trader.models import (
     SESSION_CLOSE,
     ExitReason,
@@ -34,6 +36,39 @@ def closed_calendar(calendar: pd.DatetimeIndex, market: Market, now: datetime) -
     return calendar[calendar <= pd.Timestamp(last_closed)]
 
 
+def _price_factor(data: MarketData, ticker: str, day: date, old: float) -> float:
+    """比對同一交易日新舊還原價，不把隔夜跳空當成拆股。"""
+    price = data.bars[ticker]["close"].get(pd.Timestamp(day), math.nan)
+    if not all(math.isfinite(x) and x > 0 for x in (price, old)):
+        raise ValueError(f"{ticker} 缺少 {day} 還原價，暫停更新模擬帳戶")
+    ratio = float(price / old)
+    return 1.0 if math.isclose(ratio, 1.0, rel_tol=PRICE_TOLERANCE) else ratio
+
+
+def _rebase(account: Account, data: MarketData) -> None:
+    """調整持倉及待買 ATR 至本次下載的價格基準。保留歷史成交原貌。"""
+    positions = {}
+    for ticker, p in account.positions.items():
+        factor = _price_factor(data, ticker, p.last_price_day or account.last_day, p.last_price)
+        positions[ticker] = p if factor == 1 else replace(
+            p, shares=p.shares / factor, entry_price=p.entry_price * factor,
+            initial_stop=p.initial_stop * factor, stop_price=p.stop_price * factor,
+            highest_close=p.highest_close * factor, last_price=p.last_price * factor,
+        )
+    entries = []
+    for order in account.pending_entries:
+        c = order.candidate
+        if order.reference_close is None:  # 舊版存檔
+            atr = data.bars[c.ticker].at[pd.Timestamp(account.last_day), "atr"]
+        else:
+            atr = c.atr * _price_factor(data, c.ticker, account.last_day, order.reference_close)
+        if not math.isfinite(atr) or atr <= 0:
+            raise ValueError(f"{c.ticker} 無有效 ATR，暫停更新模擬帳戶")
+        entries.append(replace(order, candidate=replace(c, atr=float(atr))))
+    account.positions = positions
+    account.pending_entries = entries
+
+
 def run_paper(account: Account, data: MarketData, settings: dict, now: datetime, start: date | None = None) -> list[Fill]:
     """首次執行：從 start（預設最新已收盤日）開始；之後：從 last_day 的下一個交易日接著跑。"""
     calendar = closed_calendar(data.calendar, data.market, now)
@@ -44,6 +79,8 @@ def run_paper(account: Account, data: MarketData, settings: dict, now: datetime,
     else:
         days = calendar[-1:]
 
+    if account.last_day and len(days):
+        _rebase(account, data)
     fills = []
     for day in days:
         fills += step_day(account, data, day, settings)
@@ -77,7 +114,7 @@ def describe_account(account: Account, fills: list[Fill], data: MarketData) -> s
     ]
     lines += [f"  成交 {f.day} {f.side.value} {f.ticker} {f.shares} 股 @ {f.price:.2f}（{f.reason}）" for f in fills]
     lines += [
-        f"  持有 {p.ticker} {p.shares} 股 成本 {p.entry_price:.2f} 現價 {p.last_price:.2f} 停損 {p.stop_price:.2f}"
+        f"  持有 {p.ticker} {p.shares:.6f} 還原股 成本 {p.entry_price:.2f} 現價 {p.last_price:.2f} 停損 {p.stop_price:.2f}"
         for p in account.positions.values()
     ]
     lines += [f"  明日開盤賣出 {t}（{r.value}）" for t, r in account.pending_exits.items()]
@@ -120,6 +157,6 @@ def _convert(field_type, value):
         return _build(field_type, value)
     if isinstance(field_type, type) and issubclass(field_type, Enum):
         return field_type(value)
-    if field_type is date:
+    if field_type in (date, date | None):
         return date.fromisoformat(value)
     return value
