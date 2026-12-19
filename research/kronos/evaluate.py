@@ -54,7 +54,7 @@ def score(df: pd.DataFrame, signal: str) -> dict:
         "rank_ic": round(rank_ic.mean(), 3), "rank_days": rank_ic.count(),
         "hit": round((np.sign(direction) == np.sign(df["fwd"])).mean(), 3),
         "fwd_if_up%": round(100 * df.loc[up, "fwd"].mean(), 2),
-        "fwd_if_down%": round(100 * df.loc[~up, "fwd"].mean(), 2),
+        "fwd_if_down%": round(100 * df.loc[direction < 0, "fwd"].mean(), 2),
         "pct_up": round(up.mean(), 2),
     }
 
@@ -71,9 +71,18 @@ def main(path: str, split: str | None = None) -> None:
     if "pred_vol" in df:
         risk = []
         for (market, period), part in df.groupby(["market", "period"]):
+            predictors = ["pred_vol", "atr_pct", "hist20"]
+            by_symbol = pd.DataFrame([
+                {s: spearman(group[s], group["realized"]) for s in predictors}
+                for _, group in part.groupby("symbol")
+            ])
+            paired = by_symbol.dropna()
             risk.append({
                 "market": market, "period": period, "n": len(part),
-                **{s: spearman(part[s], part["realized"]) for s in ["pred_vol", "atr_pct", "hist20"]},
+                **{s: spearman(part[s], part["realized"]) for s in predictors},
+                **{f"within_{s}": paired[s].mean() for s in predictors},
+                "symbols": len(paired),
+                "beat_atr": int((paired.pred_vol > paired.atr_pct).sum()),
                 "brier": ((part["p_up"] - (part["fwd"] > 0).astype(float)) ** 2).mean(),
                 "coverage80": part["fwd"].between(part["q10"], part["q90"]).mean(),
             })

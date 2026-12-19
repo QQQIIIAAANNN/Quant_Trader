@@ -31,3 +31,25 @@ def test_distribution_and_horizon(monkeypatch, tmp_path):
     path = tmp_path / "test.parquet"
     frame.to_parquet(path)
     evaluate.main(path)
+
+
+def test_cached_matches_reference():
+    """選用整合測試，使用本機模型與合成日 K，不下載資料。"""
+    import os
+    from forecast import load_predictor
+
+    if not all(os.getenv(name) for name in ("KRONOS_WEIGHTS", "KRONOS_DIR")):
+        pytest.skip("無 Kronos 研究環境")
+    import torch
+
+    predictor = load_predictor("Kronos-small")
+    assert not predictor.model.training and not predictor.tokenizer.training
+    dates = pd.bdate_range("2025-04-01", periods=69)
+    close = 100 + np.sin(np.arange(len(dates)))
+    bars = pd.DataFrame(dict(open=close, high=close+1, low=close-1, close=close, volume=1000+close), index=dates)
+    paths = []
+    for cached in (False, True):
+        torch.manual_seed(123)
+        rows = forecast_symbol(predictor, bars, 64, 4, dates[63], dates[-1], cached=cached)
+        paths.append(rows[0]["paths"])
+    np.testing.assert_allclose(*paths, atol=1e-6)

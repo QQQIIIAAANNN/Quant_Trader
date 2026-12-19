@@ -7,6 +7,8 @@ Needs the Kronos source and weights (see docs/backtest_kronos.md):
 Usage:
     python research/kronos/forecast.py <model> <lookback> <samples> <start> <end> <out.parquet>
 """
+from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 import os
 import sys
 from pathlib import Path
@@ -32,6 +34,7 @@ def load_bars(symbol: str) -> pd.DataFrame:
     return df[df["volume"] > 0]
 
 
+@lru_cache(maxsize=1)
 def load_predictor(model_name: str):
     import torch
 
@@ -42,7 +45,7 @@ def load_predictor(model_name: str):
     weights = Path(os.environ["KRONOS_WEIGHTS"])
     tokenizer = KronosTokenizer.from_pretrained(weights / "Kronos-Tokenizer-base")
     model = Kronos.from_pretrained(weights / model_name)
-    return KronosPredictor(model, tokenizer, device="cpu", max_context=512)
+    return KronosPredictor(model.eval(), tokenizer.eval(), device="cpu", max_context=512)
 
 
 def forecast_dates(bars: pd.DataFrame, lookback: int, start: str, end: str) -> list[int]:
@@ -55,7 +58,7 @@ def forecast_dates(bars: pd.DataFrame, lookback: int, start: str, end: str) -> l
     return list(range(first, stop - HORIZON, HORIZON))
 
 
-def forecast_symbol(predictor, bars, lookback, samples, start, end) -> list[dict]:
+def forecast_symbol(predictor, bars, lookback, samples, start, end, *, cached=False) -> list[dict]:
     if samples < 1:
         raise ValueError("至少取樣一次")
     rows = []
@@ -67,6 +70,13 @@ def forecast_symbol(predictor, bars, lookback, samples, start, end) -> list[dict
         # predict_batch 會平均同一輸入的取樣，每列只取一次即可保留所有路徑。
         for offset in range(0, samples, BATCH):
             n = min(BATCH, samples - offset)
+            if cached:
+                if __package__:
+                    from .cached import sample_paths
+                else:
+                    from cached import sample_paths
+                paths.extend(sample_paths(predictor, window, stamps, future, n))
+                continue
             predictions = predictor.predict_batch(
                 [window] * n, [stamps] * n, [future] * n, pred_len=HORIZON,
                 T=1.0, top_p=0.9, sample_count=1, verbose=False,
@@ -85,15 +95,28 @@ def forecast_symbol(predictor, bars, lookback, samples, start, end) -> list[dict
     return rows
 
 
-def main(model_name, lookback, samples, start, end, out):
+def _forecast(args):
+    symbol, model_name, lookback, samples, start, end, cached = args
     predictor = load_predictor(model_name)
-    frames = []
-    for symbol in SYMBOLS:
-        rows = forecast_symbol(predictor, load_bars(symbol), int(lookback), int(samples), start, end)
-        if not rows:
-            raise ValueError(f"{symbol} 缺少完整預測視窗")
-        frames.append(pd.DataFrame(rows).assign(symbol=symbol))
-        print(symbol, len(rows), flush=True)
+    import torch
+
+    torch.manual_seed(42 + SYMBOLS.index(symbol))
+    rows = forecast_symbol(predictor, load_bars(symbol), lookback, samples, start, end, cached=cached)
+    if not rows:
+        raise ValueError(f"{symbol} 缺少完整預測視窗")
+    print(symbol, len(rows), flush=True)
+    return pd.DataFrame(rows).assign(symbol=symbol)
+
+
+def main(model_name, lookback, samples, start, end, out):
+    workers = int(os.getenv("KRONOS_WORKERS", "1"))
+    cached = os.getenv("KRONOS_CACHE") == "1"
+    tasks = [(s, model_name, int(lookback), int(samples), start, end, cached) for s in SYMBOLS]
+    if workers == 1:
+        frames = list(map(_forecast, tasks))
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            frames = list(pool.map(_forecast, tasks, chunksize=1))
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     pd.concat(frames, ignore_index=True).to_parquet(out, index=False)
 

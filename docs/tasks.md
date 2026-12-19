@@ -55,3 +55,4 @@
 ### 固定快照實測
 
 - [每日比較](backtest_etf.md#9-純多頭-etf-與現金配置)與[三大法人研究](backtest_stocks.md#三大法人短期訊號實測)已完成。執行 `python -m quant_trader.cli dashboard` 可從本地報表重建互動儀表板。
+- H1 已完成 21 檔、各 32 路徑的零樣本檢驗。見 [H1 實測結果](backtest_kronos.md#h1-實測結果)。目前保留 ATR，H2 暫不執行。
