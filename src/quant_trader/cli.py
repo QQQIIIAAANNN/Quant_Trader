@@ -8,9 +8,11 @@ import anthropic
 import pandas as pd
 import requests
 
-from quant_trader.backtest.dataset import load_dataset, load_raw, snapshot_end
-from quant_trader.backtest.html_report import write_html_report
+from quant_trader.backtest.allocation import compare
+from quant_trader.backtest.dataset import build_dataset, load_dataset, load_raw, snapshot_end
 from quant_trader.backtest.engine import run_backtest
+from quant_trader.backtest.flows import study_flows
+from quant_trader.backtest.html_report import write_html_report
 from quant_trader.backtest.report import summary_markdown, write_report
 from quant_trader.backtest.sweep import run_sweep
 from quant_trader.config import CONFIG_DIR, load_profile, load_yaml, resolve_path, tradable_tickers
@@ -23,6 +25,7 @@ from quant_trader.execution.paper import (
     run_paper,
     save_account,
 )
+from quant_trader.models import Market
 from quant_trader.signals.sentiment import score_news
 from quant_trader.strategy.scan import scan_market
 
@@ -36,6 +39,9 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("fetch", help="下載並快取行情與總經資料")
     backtest = commands.add_parser("backtest", help="執行回測")
     backtest.add_argument("--period", choices=["is", "oos", "all"], default="all")
+    for name, description in [("compare", "主動策略與 ETF／現金配置"), ("flows", "台股三大法人短期研究")]:
+        command = commands.add_parser(name, help=description)
+        command.add_argument("--period", choices=["is", "oos", "all"], default="oos")
     commands.add_parser("scan", help="盤後掃描候選標的")
     sweep = commands.add_parser("sweep", help="參數掃描（讀取 config/<grid>.yaml）")
     sweep.add_argument("--period", choices=["is", "oos", "all"], default="is")
@@ -51,6 +57,8 @@ def main(argv: list[str] | None = None) -> None:
     settings, universe = load_profile(args.profile)
     commands_by_name = {
         "fetch": fetch,
+        "compare": research_command,
+        "flows": research_command,
         "backtest": backtest_command,
         "scan": scan,
         "sweep": sweep_command,
@@ -58,6 +66,31 @@ def main(argv: list[str] | None = None) -> None:
         "news": news_command,
     }
     commands_by_name[args.command](args, settings, universe)
+
+
+def research_command(args, settings: dict, universe: dict) -> None:
+    if args.command == "flows" and args.profile != "stocks":
+        raise SystemExit("請使用 --profile stocks flows，ETF 股票池只有一檔台股")
+    start, end = period_range(settings["backtest"], args.period)
+    raw = load_raw(settings, universe, snapshot_end(settings))
+    dataset = build_dataset(raw, settings, universe)
+    directory = resolve_path(settings["data"]["reports_dir"])
+    directory.mkdir(parents=True, exist_ok=True)
+    prefix = f"{args.profile}_{args.period}_{args.command}"
+    if args.command == "flows":
+        table = study_flows(dataset[Market.TW], raw.flows, settings["research"], start, end)
+    else:
+        tables = []
+        for market, data in dataset.items():
+            symbol = settings["backtest"]["benchmarks"][market.value]
+            stats, curves = compare(data, raw.bars[symbol], settings, start, end)
+            curves.to_csv(directory / f"{prefix}_{market.value}_equity.csv", index_label="date")
+            tables.append(stats.assign(market=market.value, benchmark=symbol))
+        table = pd.concat(tables)
+    path = directory / f"{prefix}.csv"
+    table.to_csv(path, index=False)
+    print(table.round(4).to_string(index=False))
+    print(f"完整結果：{path}")
 
 
 def fetch(args, settings: dict, universe: dict) -> None:

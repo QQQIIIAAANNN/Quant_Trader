@@ -95,3 +95,8 @@ backtest:
   in_sample: ["2007-01-01", "2016-12-31"]
   out_of_sample: ["2017-01-01", "2026-11-30"]
   benchmarks: { TW: "0050.TW", US: SPY }
+
+research:
+  etf_weights_pct: [100, 80, 60, 50]
+  flow_windows: [1, 5, 20]
+  horizons: [1, 5, 20]

@@ -50,6 +50,10 @@ pytest
 預設 `--profile etf`（市值型 ETF），個股用 `--profile stocks`。
 
 ```bash
+python -m quant_trader.cli compare --period oos     # 主動 ETF 與 ETF／現金配置
+python -m quant_trader.cli --profile stocks compare # 主動個股與 ETF／現金配置
+python -m quant_trader.cli --profile stocks flows   # 台股三大法人短期訊號研究
+python research/annual_comparison.py                # 離線重算報告內的完整樣本外年度
 python -m quant_trader.cli backtest --period all     # 回測：is | oos | all
 python -m quant_trader.cli sweep --grid sweep_etf_exits --period is   # 參數掃描（config/<grid>.yaml）
 python -m quant_trader.cli scan                      # 盤後候選標的
