@@ -4,6 +4,8 @@
 
 ## 1. 專案現況
 
+用 `python -m research.kronos.chart` 產生 [日、週、月 K 預測與歷史回放](forecast.md)。預測專用資料與固定回測快照分開。
+
 目前的趨勢訓練與預測統一使用 [Kronos-base](../research/trend/README.md)。另有獨立的 [市場觀察器](monitor.md)，用 `monitor` 更新事件與上市櫃成交排行。它不會改變交易池、情緒分數或買賣。Windows 每日腳本在模擬盤後執行一次。
 
 台美股量化交易研究專案，只做回測與模擬盤，不接券商下單。

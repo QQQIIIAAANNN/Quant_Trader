@@ -6,6 +6,7 @@
 - 實作任務：[docs/tasks.md](docs/tasks.md)
 - 回測結果：[ETF](docs/backtest_etf.md)、[個股](docs/backtest_stocks.md)、[Kronos 評估](docs/backtest_kronos.md)
 - 工作交接：[handoff.md](docs/handoff.md)
+- [Kronos-base K 線預測與歷史回放](docs/forecast.md)
 - [政策、公司事件與台股成交觀察](docs/monitor.md)
 - [個股動能與 Kronos-base 趨勢微調](research/trend/README.md)
 - 參數：`config/settings.yaml`（覆寫：ETF `config/settings_etf.yaml`、個股 `config/settings_stocks.yaml`）；掃描範圍 `config/sweep_*.yaml`
@@ -56,6 +57,7 @@ python -m quant_trader.cli compare --period oos     # 主動 ETF 與 ETF／現�
 python -m quant_trader.cli --profile stocks compare # 主動個股與 ETF／現金配置
 python -m quant_trader.cli --profile stocks flows   # 台股三大法人短期訊號研究
 python -m quant_trader.cli monitor                 # 產生 reports/monitor.html，盤中可加 --news-only
+python -m research.kronos.chart                   # 選用，需另備模型權重，產生 reports/forecast.html
 python -m quant_trader.cli dashboard               # 整合以上樣本外結果為單檔 HTML
 python research/annual_comparison.py                # 離線重算報告內的完整樣本外年度
 python -m quant_trader.cli backtest --period all     # 回測：is | oos | all

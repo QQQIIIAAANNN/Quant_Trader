@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+forecast = ["exchange-calendars>=4.13,<5", "torch>=2.4", "einops", "safetensors", "huggingface_hub<1"]
 news = ["torch>=2.4", "transformers>=4.55,<5"]
 
 [build-system]

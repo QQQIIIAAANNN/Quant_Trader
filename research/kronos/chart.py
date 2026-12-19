@@ -1,0 +1,240 @@
+"""獨立的 Kronos-base 日 K 路徑與行情留存，不改動固定回測快照。"""
+import argparse
+from datetime import date
+from functools import lru_cache
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from quant_trader.config import load_profile, market_of, resolve_path
+from quant_trader.data.market import clean_ohlcv, fetch_ohlcv
+from quant_trader.data.store import cached
+from quant_trader.models import Market
+from quant_trader.signals.prices import above
+from research.kronos.forecast import COLUMNS, SYMBOLS, load_predictor
+
+ROOT = resolve_path("data/forecast")
+LOOKBACK, SAMPLES, HORIZON = 64, 32, 60
+FREQUENCIES = {"D": "D", "W": "W-SUN", "M": "M"}
+PERIODS = (5, 20, HORIZON)
+
+
+@lru_cache
+def calendar(market):
+    import exchange_calendars as xc
+    return xc.get_calendar("XTAI" if market == Market.TW else "XNYS")
+
+
+def closed_day(market, now):
+    cal = calendar(market)
+    day = cal.date_to_session(now.tz_convert(cal.tz).date(), direction="previous")
+    if cal.session_close(day) + pd.Timedelta(minutes=30) > now:
+        day = cal.previous_session(day)
+    return day
+
+
+def sessions(market, day, count):
+    cal = calendar(market)
+    start = cal.sessions.get_loc(day) + 1
+    result = cal.sessions[start:start + count]
+    if len(result) != count:
+        raise ValueError(f"{market.value} 交易日曆未涵蓋預測區間")
+    return result
+
+
+def load_quotes(symbol, end):
+    def download():
+        frame = fetch_ohlcv(symbol, date(end.year - 10, 1, 1), end.date())
+        if frame.empty or frame.index[-1] != end or frame.volume.iloc[-1] <= 0:
+            raise ValueError(f"{symbol} 缺少 {end.date()} 完整收盤資料")
+        return frame
+
+    raw = cached(symbol, download, ROOT / str(end.date()))
+    return raw.loc[:end].dropna().query("volume > 0")
+
+
+def paths(symbol, history, dates):
+    """快取鍵只含當時可見的行情、日曆與模型設定。"""
+    window = history[COLUMNS].tail(LOOKBACK)
+    if len(window) != LOOKBACK or window.index[-1] >= dates[0]:
+        raise ValueError("輸入視窗不足或與未來重疊")
+    key = hashlib.sha256(window.to_csv().encode() + dates.asi8.tobytes()).hexdigest()[:16]
+    folder = ROOT / "Kronos-base" / str(window.index[-1].date())
+    path = folder / f"{symbol}_{SAMPLES}_{key}.npy"
+    if not path.exists():
+        import torch
+        from research.kronos.cached import sample_bars
+
+        predictor = load_predictor("Kronos-base")
+        torch.manual_seed(42 + SYMBOLS.index(symbol))
+        result = sample_bars(predictor, window, pd.Series(window.index), pd.Series(dates), SAMPLES)
+        validate(result, len(dates))
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp.npy")
+        np.save(tmp, result)
+        tmp.replace(path)
+    result = np.load(path, allow_pickle=False)
+    validate(result, len(dates))
+    return result
+
+
+def validate(result, size):
+    if result.shape != (SAMPLES, size, 4) or not np.isfinite(result).all() or result.min() <= 0:
+        raise ValueError("預測開高低收缺漏、非有限值或非正數")
+
+
+def groups(index, frequency):
+    keys = index.to_period(FREQUENCIES[frequency])
+    starts = np.flatnonzero(np.r_[True, keys[1:] != keys[:-1]])
+    return zip(starts, [*starts[1:], len(index)])
+
+
+def historical(frame, frequency):
+    """週、月採第一筆開、最高、最低、最後一筆收與成交股數總和。"""
+    frame = frame[COLUMNS]
+    grouped = frame.groupby(frame.index.to_period(FREQUENCIES[frequency]))
+    prices = grouped.agg(dict(open="first", high="max", low="min", close="last", volume="sum"))
+    dates = frame.index.to_series().groupby(frame.index.to_period(FREQUENCIES[frequency]))
+    result = prices.assign(start=dates.first().dt.strftime("%Y-%m-%d"), end=dates.last().dt.strftime("%Y-%m-%d"))
+    return result.tail(210).round(5).to_dict("records")
+
+
+def projected(bars, dates, frequency, last):
+    """逐路徑聚合，週月跨越截止日的部分只列尚未發生的交易日。"""
+    rows = []
+    for i, j in groups(dates, frequency):
+        segment = bars[:, i:j]
+        # 解碼器無 OHLC 約束，高低價必須包住同一條路徑的所有價格。
+        close = segment[:, -1, 3]
+        lo, mid, hi = np.quantile(close, [.1, .5, .9])
+        rows.append(dict(start=str(dates[i].date()), end=str(dates[j-1].date()),
+                         open=float(np.median(segment[:, 0, 0])), close=float(mid),
+                         high=float(np.median(segment.max(axis=(1, 2)))),
+                         low=float(np.median(segment.min(axis=(1, 2)))),
+                         p10=float(lo), p90=float(hi), up=int(above(close, last).sum())))
+    return rows
+
+
+def scenario(symbol, frame, day, replay):
+    from research.trend.panel import technical
+
+    if day not in frame.index:
+        raise ValueError(f"{symbol} 缺少 {day.date()} 行情")
+    market = market_of(symbol)
+    history = clean_ohlcv(frame.loc[:day])
+    dates = sessions(market, day, HORIZON)
+    bars = paths(symbol, history, dates)
+    last = float(history.close.iloc[-1])
+    signal = technical(history, market).iloc[-1]
+    output = dict(day=str(day.date()), last=last, change=last / float(history.close.iloc[-2])-1,
+                  trend=bool(signal.trend), liquid=bool(signal.liquid),
+                  momentum=float(history.close.pct_change(126).iloc[-1]))
+    for freq in FREQUENCIES:
+        periods = {"history": historical(history, freq)}
+        for n in PERIODS:
+            periods[n] = projected(bars[:, :n], dates[:n], freq, last)
+        output[freq] = periods
+    if replay:
+        output["actual"] = {str(d.date()): float(x) for d, x in frame.loc[dates[0]:dates[-1], "close"].items()}
+    return output
+
+
+def replay_summary(entries):
+    """各市場單一截止日的橫斷面對照，漲跌平分三類，缺價排除。"""
+    summary = {}
+    for market in {item["market"] for item in entries.values()}:
+        summary[market] = {}
+        for n in PERIODS:
+            count = hits = inside = 0
+            for item in entries.values():
+                if item["market"] != market:
+                    continue
+                prior = item["replay"]
+                point = prior["D"][n][-1]
+                actual = prior["actual"].get(point["end"])
+                if actual is None:
+                    continue
+                last = prior["last"]
+
+                def direction(price):
+                    return int(above(price, last)) - int(above(last, price))
+
+                count += 1
+                hits += int(direction(point["close"]) == direction(actual))
+                inside += int(point["p10"] <= actual <= point["p90"])
+            summary[market][n] = dict(count=count, hits=hits, inside=inside)
+    return summary
+
+
+def build(symbols, now, *, context=True):
+    from research.kronos.context import flows_for, rotation
+
+    names = {}
+    for profile in ("stocks", "etf"):
+        names.update(load_profile(profile)[1]["news_queries"])
+    dates = {market: closed_day(market, now) for market in set(map(market_of, symbols))}
+    sectors = rotation(dates[Market.TW]) if context and Market.TW in dates else {}
+    entries = {}
+    for symbol in symbols:
+        market = market_of(symbol)
+        end = dates[market]
+        frame = load_quotes(symbol, end)
+        print(symbol, end.date(), flush=True)
+        item = dict(name=names[symbol], market=market.value, sector=sectors.get(symbol))
+        item["live"] = scenario(symbol, frame, end, False)
+        item["replay"] = scenario(symbol, frame, calendar(market).session_offset(end, -HORIZON), True)
+        if context and market == Market.TW and symbol != "0050.TW":
+            item["flows"] = flows_for(symbol, end)
+        entries[symbol] = item
+    return dict(entries=entries, samples=SAMPLES, summary=replay_summary(entries),
+                generated=pd.Timestamp.now(tz="Asia/Taipei").isoformat())
+
+
+def save_records(payload, root, directory):
+    """前瞻紀錄與事後重建分開，首次產生時間不可被日後重跑覆寫。"""
+    rows = []
+    for symbol, item in payload["entries"].items():
+        live = item["live"]
+        folder = root / live["day"]
+        folder.mkdir(parents=True, exist_ok=True)
+        records = []
+        for n in PERIODS:
+            end = live["D"][n][-1]
+            records.append(dict(symbol=symbol, generated=payload["generated"], as_of=live["day"],
+                                horizon=n, target=end["end"], last=live["last"], median=end["close"],
+                                p10=end["p10"], p90=end["p90"], up=end["up"], samples=payload["samples"]))
+        path = folder / f"{symbol}.csv"
+        if not path.exists():
+            pd.DataFrame(records).to_csv(path, index=False, mode="x")
+        rows.extend(records)
+    pd.DataFrame(rows).to_csv(directory / "forecast.csv", index=False)
+
+
+def render(payload, directory):
+    template = Path(__file__).with_name("chart.html").read_text(encoding="utf-8")
+    data = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
+    directory.mkdir(parents=True, exist_ok=True)
+    page = directory / "forecast.html"
+    tmp = page.with_suffix(".tmp")
+    tmp.write_text(template.replace("__DATA__", data), encoding="utf-8")
+    tmp.replace(page)
+    return page
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Kronos-base 盤後預測與歷史回放")
+    parser.add_argument("--symbols", nargs="+", choices=SYMBOLS, default=SYMBOLS)
+    parser.add_argument("--prices-only", action="store_true", help="只讀價格，略過產業與法人")
+    args = parser.parse_args()
+    data = build(args.symbols, pd.Timestamp.now(tz="UTC"), context=not args.prices_only)
+    directory = resolve_path("reports")
+    page = render(data, directory)
+    save_records(data, ROOT / "published", directory)
+    print(page)
+
+
+if __name__ == "__main__":
+    main()

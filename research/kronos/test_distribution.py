@@ -53,3 +53,25 @@ def test_cached_matches_reference():
         rows = forecast_symbol(predictor, bars, 64, 4, dates[63], dates[-1], cached=cached)
         paths.append(rows[0]["paths"])
     np.testing.assert_allclose(*paths, atol=1e-6)
+
+
+def test_cached_ohlc_reference():
+    import os
+    if not all(os.getenv(name) for name in ("KRONOS_WEIGHTS", "KRONOS_DIR")):
+        pytest.skip("無 Kronos 研究環境")
+    import torch
+    from cached import sample_bars
+    from forecast import load_predictor
+
+    predictor = load_predictor("Kronos-base")
+    dates = pd.bdate_range("2025-04-01", periods=69)
+    close = 100 + np.sin(np.arange(64))
+    bars = pd.DataFrame(dict(open=close-.2, high=close+1, low=close-1, close=close, volume=1000+close),
+                        index=dates[:64])
+    stamps, future = pd.Series(dates[:64]), pd.Series(dates[64:])
+    torch.manual_seed(42)
+    expected = predictor.predict_batch([bars]*4, [stamps]*4, [future]*4, pred_len=5,
+                                       T=1., top_p=.9, sample_count=1, verbose=False)
+    torch.manual_seed(42)
+    actual = sample_bars(predictor, bars, stamps, future, 4)
+    np.testing.assert_allclose(actual, np.stack([p[["open","high","low","close"]] for p in expected]), atol=1e-5)

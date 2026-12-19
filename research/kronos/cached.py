@@ -49,7 +49,7 @@ def _secondary(model, context, pre, history):
 
 
 @torch.inference_mode()
-def sample_paths(predictor, window, stamps, future, samples):
+def sample_bars(predictor, window, stamps, future, samples):
     from model.kronos import calc_time_stamps, sample_from_logits
 
     model, tokenizer = predictor.model, predictor.tokenizer
@@ -80,5 +80,9 @@ def sample_paths(predictor, window, stamps, future, samples):
     for pair in [tokens, *generated]:
         hidden = tokenizer.post_quant_embed(tokenizer.indices_to_bits(pair, half=True))
         decoded.append(_transform(tokenizer.decoder, hidden, decoder_states))
-    close = tokenizer.head(torch.cat(decoded[1:], dim=1))[:, :, 3].numpy()
-    return close * std[3] + mean[3]
+    bars = tokenizer.head(torch.cat(decoded[1:], dim=1))[:, :, :4].numpy()
+    return bars * std[:4] + mean[:4]
+
+
+def sample_paths(predictor, window, stamps, future, samples):
+    return sample_bars(predictor, window, stamps, future, samples)[:, :, 3]
