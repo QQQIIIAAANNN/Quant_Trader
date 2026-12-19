@@ -1,0 +1,31 @@
+# 研究專用，與生產交易設定隔離
+horizon: 20
+lookback: 64
+slots: 3
+min_turnover: {TW: 100000000, US: 50000000}
+min_volume_ratio: 0.5
+max_jump: 0.09
+fast: 50
+slow: 200
+momentum: 126
+volatility: 60
+validation_start: "2025-09-10"
+threshold: 0.70
+models: [Kronos-small, Kronos-base]
+training: {seed: 42, batch: 32, rank: 4, epochs: 8, lr: 0.001}
+sec_cik:
+  AAPL: 320193
+  NVDA: 1045810
+  AVGO: 1730168
+  MU: 723125
+  AMD: 2488
+  CSCO: 858877
+  ANET: 1596532
+quality:
+  horizons: [60, 120]
+  pe_history: 756
+  pe_min: 252
+  pe_quantile: 0.8
+  pe_max_age: 7
+  max_liabilities: 0.75
+  filing_max_age: 150
