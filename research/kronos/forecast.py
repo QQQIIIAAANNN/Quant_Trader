@@ -17,11 +17,6 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "data" / "cache"
 SNAPSHOT = "2003-01-01_2026-11-30"
-KRONOS_DIR = Path(os.environ["KRONOS_DIR"])
-WEIGHTS = Path(os.environ["KRONOS_WEIGHTS"])
-sys.path.append(str(KRONOS_DIR))
-from model import Kronos, KronosPredictor, KronosTokenizer  # noqa: E402
-
 SYMBOLS = ["0050.TW", "2317.TW", "2330.TW", "2344.TW", "2345.TW", "2382.TW", "2408.TW",
            "2474.TW", "3008.TW", "3017.TW", "3231.TW", "6669.TW",
            "AAPL", "AMD", "ANET", "AVGO", "CSCO", "MU", "NVDA", "QQQ", "SPY"]
@@ -31,33 +26,62 @@ COLUMNS = ["open", "high", "low", "close", "volume"]
 
 
 def load_bars(symbol: str) -> pd.DataFrame:
-    df = pd.read_parquet(CACHE / f"ohlcv_{symbol}_{SNAPSHOT}.parquet").dropna()
+    from quant_trader.data.market import clean_ohlcv
+
+    df = clean_ohlcv(pd.read_parquet(CACHE / f"ohlcv_{symbol}_{SNAPSHOT}.parquet")).dropna()
     return df[df["volume"] > 0]
 
 
-def load_predictor(model_name: str) -> KronosPredictor:
-    tokenizer = KronosTokenizer.from_pretrained(WEIGHTS / "Kronos-Tokenizer-base")
-    model = Kronos.from_pretrained(WEIGHTS / model_name)
+def load_predictor(model_name: str):
+    import torch
+
+    sys.path.append(os.environ["KRONOS_DIR"])
+    from model import Kronos, KronosPredictor, KronosTokenizer
+
+    torch.manual_seed(42)
+    weights = Path(os.environ["KRONOS_WEIGHTS"])
+    tokenizer = KronosTokenizer.from_pretrained(weights / "Kronos-Tokenizer-base")
+    model = Kronos.from_pretrained(weights / model_name)
     return KronosPredictor(model, tokenizer, device="cpu", max_context=512)
 
 
 def forecast_dates(bars: pd.DataFrame, lookback: int, start: str, end: str) -> list[int]:
     """Every HORIZON-th bar in [start, end], so forecast windows do not overlap."""
-    return [i for i in range(lookback, len(bars) - 1, HORIZON)
-            if pd.Timestamp(start) <= bars.index[i] <= pd.Timestamp(end)]
+    if lookback <= 0:
+        raise ValueError("視窗必須為正")
+    # 用同一市場的共同起點，避免上市日不同造成每日橫斷面只剩單一股票。
+    first = max(lookback - 1, bars.index.searchsorted(pd.Timestamp(start)))
+    stop = bars.index.searchsorted(pd.Timestamp(end), side="right")
+    return list(range(first, stop - HORIZON, HORIZON))
 
 
-def forecast_symbol(predictor, bars, lookback, samples, start, end) -> list[tuple]:
-    positions = forecast_dates(bars, lookback, start, end)
+def forecast_symbol(predictor, bars, lookback, samples, start, end) -> list[dict]:
+    if samples < 1:
+        raise ValueError("至少取樣一次")
     rows = []
-    for chunk in np.array_split(positions, max(1, -(-len(positions) // BATCH))):
-        windows = [bars.iloc[i - lookback + 1:i + 1] for i in chunk]
-        future = [pd.Series(pd.bdate_range(w.index[-1], periods=HORIZON + 1)[1:]) for w in windows]
-        preds = predictor.predict_batch([w[COLUMNS] for w in windows], [pd.Series(w.index) for w in windows],
-                                        future, pred_len=HORIZON, T=1.0, top_p=0.9,
-                                        sample_count=samples, verbose=False)
-        for w, p in zip(windows, preds):
-            rows.append((w.index[-1], p["close"].iloc[-1] / w["close"].iloc[-1] - 1))
+    for i in forecast_dates(bars, lookback, start, end):
+        window = bars.iloc[i - lookback + 1:i + 1][COLUMNS]
+        stamps = pd.Series(window.index)
+        future = pd.Series(pd.bdate_range(window.index[-1], periods=HORIZON + 1)[1:])
+        paths = []
+        # predict_batch 會平均同一輸入的取樣，每列只取一次即可保留所有路徑。
+        for offset in range(0, samples, BATCH):
+            n = min(BATCH, samples - offset)
+            predictions = predictor.predict_batch(
+                [window] * n, [stamps] * n, [future] * n, pred_len=HORIZON,
+                T=1.0, top_p=0.9, sample_count=1, verbose=False,
+            )
+            paths.extend(p["close"].to_numpy() for p in predictions)
+        returns = np.asarray(paths, dtype=float) / window["close"].iloc[-1] - 1
+        if returns.shape != (samples, HORIZON) or not np.isfinite(returns).all():
+            raise ValueError("預測路徑缺漏或無效")
+        terminal = returns[:, -1]
+        low, median, high = np.quantile(terminal, [.1, .5, .9])
+        rows.append({
+            "date": window.index[-1], "kronos": terminal.mean(), "paths": returns.tolist(),
+            "p_up": (terminal > 0).mean(), "median_ret": median,
+            "q10": low, "q90": high, "pred_vol": terminal.std(),
+        })
     return rows
 
 
@@ -66,9 +90,12 @@ def main(model_name, lookback, samples, start, end, out):
     frames = []
     for symbol in SYMBOLS:
         rows = forecast_symbol(predictor, load_bars(symbol), int(lookback), int(samples), start, end)
-        frames.append(pd.DataFrame(rows, columns=["date", "kronos"]).assign(symbol=symbol))
+        if not rows:
+            raise ValueError(f"{symbol} 缺少完整預測視窗")
+        frames.append(pd.DataFrame(rows).assign(symbol=symbol))
         print(symbol, len(rows), flush=True)
-    pd.concat(frames).to_parquet(out)
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    pd.concat(frames, ignore_index=True).to_parquet(out, index=False)
 
 
 if __name__ == "__main__":

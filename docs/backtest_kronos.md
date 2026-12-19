@@ -74,3 +74,16 @@ python research/kronos/evaluate.py reports/kronos_recent.parquet
 
 - 需要先跑過回測，`data/cache` 內才有快照資料。
 - 雲端環境需允許 `huggingface.co`、`us.aws.cdn.hf.co`；`HF_HUB_DISABLE_XET=1` 讓下載走一般 CDN。
+
+## 7. H1 機率分佈實驗
+
+```bash
+python research/kronos/forecast.py Kronos-small 64 32 2025-08-01 2026-11-20 reports/kronos_distribution.parquet
+python research/kronos/evaluate.py reports/kronos_distribution.parquet
+```
+
+- 使用第 6 節環境與相同固定快照。可使用開始日前的 64 日視窗暖身，訊號與五日結果都必須落在指定期間內。每檔從區間首個可用交易日起每五日一次。模型時間欄位以平日近似，評分按實際有成交的交易日。此取樣起點與舊版不同，比較時需用同批預測的平均訊號。
+- 固定 torch 種子 42。每筆輸入重複 32 列，每列取樣一次。paths 儲存相對當日收盤的逐日累積報酬。以第五日計算平均、中位數、10% 與 90% 分位數、上漲比例及路徑間標準差。
+- 各方向訊號報告 ic、rank_ic、有效橫斷面日數和命中率。p_up 以 0.5 為中性，其餘以 0 為中性。另報告上漲機率 Brier 分數與 80% 區間實際覆蓋率。
+- 波動目標為未來五個日報酬平方和開根號。比較 pred_vol、ATR14／收盤價、20 日報酬標準差乘 √5 與目標的 Spearman 相關。終點報酬分散度與路徑波動定義不同，須另做校準。
+- 目前只驗證合成資料與小型隨機模型的取樣、評分流程。尚無行情與預訓練權重，無法判定增益。暫不啟動 H2，不替換 ATR。
