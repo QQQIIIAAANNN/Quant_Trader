@@ -1,5 +1,6 @@
 """整合現有樣本外比較檔，離線輸出單檔儀表板。"""
 import json
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -41,11 +42,23 @@ def write_dashboard(directory: Path) -> Path:
         table = directory / "trend" / f"{name}.csv"
         if table.exists():
             payload[name] = json.loads(pd.read_csv(table).to_json(orient="records"))
+    ablation = directory / "validation" / "ablation.csv"
+    if ablation.is_file():
+        scores = pd.read_csv(ablation)
+        reference = scores[(scores.period == "out_of_sample") & (scores.variant == "full")].set_index("market")
+        for market in ("TW", "US"):
+            active = payload[market]["stats"]["stocks"]
+            if market not in reference.index or any(
+                not math.isclose(active[k], reference.at[market, k], abs_tol=1e-8)
+                for k in ("cagr", "max_drawdown", "sharpe")
+            ):
+                raise ValueError(f"{market} 個股基準與訊號拆解不一致，請以相同快照重跑 compare 和 research.ablation")
+        payload["ablation"] = json.loads(scores.to_json(orient="records"))
     flows = directory / "stocks_oos_flows.csv"
     if flows.exists():
         payload["flows"] = json.loads(pd.read_csv(flows).to_json(orient="records"))
     template = Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
-    links = [("forecast.html", "K 線預測"), ("monitor.html", "市場觀察")]
+    links = [("forecast.html", "K 線預測"), ("accuracy.html", "預測驗證"), ("monitor.html", "市場觀察")]
     navigation = [f'<a href="{file}" style="color:white">{label} ↗</a>'
                   for file, label in links if (directory / file).exists()]
     template = template.replace("<!--monitor-->", "　".join(navigation))

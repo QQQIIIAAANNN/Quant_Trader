@@ -60,3 +60,7 @@
 ### 流動性動能與 20 日分類
 
 已完成既有 18 檔的流動性篩選、基本面快照、三大法人分段分析、換倉起點敏感度，以及 Kronos-small／base 的局部微調。見 [重跑方式](../research/trend/README.md)、[個股報告](backtest_stocks.md)、[模型報告](backtest_kronos.md)。儀表板會在 reports/trend 存有研究結果時顯示比較。未擴池、未改動正式交易或模擬盤。
+
+### 成交與訊號檢查
+
+修正整日無量、缺開盤、最低手續費、持倉名額與風險狀態檢查。籌碼按交易日對齊，舊新聞依實際評分時間決定最早可用日。ETF 不再抓取排序不需要的法人資料。用 `python -m research.ablation` 產生[個股七組比較](backtest_stocks.md#成交修正與個股訊號拆解)，重跑兩個 profile 的 compare 及 dashboard 即可在策略頁切換市場與期間。

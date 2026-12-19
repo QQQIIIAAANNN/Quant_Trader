@@ -102,10 +102,20 @@ def test_dashboard_rejects_mixed_benchmarks(tmp_path):
         for market in ("TW", "US"):
             frame = pd.DataFrame({"etf_100": [100, 110], "etf_60": [100, 106], "active": [100, 99]}, index=dates)
             frame.to_csv(tmp_path / f"{prefix}_{market}_equity.csv", index_label="date")
-            rows.extend(dict(start=dates[0], end=dates[1], market=market, strategy=k) for k in frame)
+            rows.extend(dict(start=dates[0], end=dates[1], market=market, strategy=k,
+                             cagr=0., max_drawdown=0., sharpe=0.) for k in frame)
         pd.DataFrame(rows).to_csv(tmp_path / f"{prefix}.csv", index=False)
     dashboard = write_dashboard(tmp_path).read_text(encoding="utf-8")
     assert "__DATA__" not in dashboard and '"stocks":[100.0,99.0]' in dashboard
+    folder = tmp_path / "validation"
+    folder.mkdir()
+    variants = pd.DataFrame([dict(period="out_of_sample", market=m, variant="full", cagr=0., max_drawdown=0.,
+                                  sharpe=0.) for m in ("TW", "US")])
+    variants.to_csv(folder / "ablation.csv", index=False)
+    assert '"ablation":[' in write_dashboard(tmp_path).read_text(encoding="utf-8")
+    variants.assign(sharpe=1.).to_csv(folder / "ablation.csv", index=False)
+    with pytest.raises(ValueError, match="訊號拆解不一致"):
+        write_dashboard(tmp_path)
     frame.loc[dates[1], "etf_60"] = 150
     frame.to_csv(tmp_path / "stocks_oos_compare_TW_equity.csv", index_label="date")
     with pytest.raises(ValueError, match="基準不一致"):

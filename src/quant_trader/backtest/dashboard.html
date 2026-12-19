@@ -62,6 +62,12 @@ footer{margin:20px 0 36px;font-size:13px}
 <section><h2>配置表現</h2><p>選擇策略名稱切換圖表。配置比率以外的資金保留現金。</p>
 <div class="scroll"><table><thead><tr><th>策略</th><th>年化報酬</th><th>年化波動</th><th>最大回撤</th><th>Sharpe</th><th>獲利月份</th><th>勝過全額 ETF</th><th>最長水下交易日</th></tr></thead><tbody id="rows"></tbody></table></div>
 <small>勝過基準的比例按月計算。最長水下交易日指淨值連續低於前高的交易日數。個股池存在存活者偏差。</small></section>
+<section id="ablation" hidden>
+<div class="row"><h2>個股訊號拆解</h2><label>比較期間<select id="split"><option value="out_of_sample">樣本外 2017–2026/11</option><option value="in_sample">樣本內 2007–2016</option></select></label></div>
+<p>各組保留相同的交易成本與股票池。以原始組合為基準，只有樣本內成績用於選擇排序方式。</p>
+<div class="scroll"><table><thead><tr><th>訊號組合</th><th>Sharpe</th><th>年化報酬</th><th>最大回撤</th><th>扣費交易勝率</th><th>完成交易</th><th>新增 / 減少成交</th></tr></thead><tbody id="variants"></tbody></table></div>
+<small>產業鏈的進場門檻與法人加分僅用於台股。移除總經限制會同步解除低曝險上限及風險收緊。新聞與 Kronos 均未參與。成交差異按日期、標的及買賣方向計數，股數變動未計入。</small>
+</section>
 <section id="trend" hidden>
 <div class="row"><h2>個股動能實驗</h2><label>觀察期間<select id="sample"><option value="oos">長期回測</option><option value="post">模型公開後</option></select></label></div>
 <p id="range"></p>
@@ -113,6 +119,7 @@ function render(){
  });
  $("legend").innerHTML=series.map(({k})=>"<span>"+dot(k)+"</span>").join("");
  trend();
+ ablation();
  $("chips").hidden=market!=="TW"||!data.flows;
  draw();
 }
@@ -151,6 +158,15 @@ function fillTable(id, rows) {
   for(const value of values)row.insertCell().textContent=value??"—";
  }
 }
+function ablation(){
+ $("ablation").hidden=!data.ablation;
+ if(!data.ablation)return;
+ const names={full:"原始組合",no_chain_score:"取消產業鏈加分",no_chips:"取消法人加分",rs_only:"只按相對強度排序",
+              no_chain:"取消產業鏈門檻與加分",no_macd:"取消 MACD 前提",no_macro:"解除總經限制"};
+ const rows=data.ablation.filter(r=>r.market===market&&r.period===$("split").value);
+ fillTable("variants",rows.map(r=>[names[r.variant],r.sharpe.toFixed(4),pct(r.cagr),pct(r.max_drawdown),pct(r.win_rate),r.trade_count,r.added+" / "+r.removed]));
+}
+$("split").onchange=ablation;
 function strategyName(key){
  const simple={benchmark:"全額 ETF",momentum:"動能",fundamental:"動能＋基本面"};
  if(simple[key])return simple[key];
