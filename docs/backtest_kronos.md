@@ -63,13 +63,15 @@
 
 ## 6. 重跑
 
+目前研究只使用 Kronos-base。以下指令使用新檔名，先前 small 的數字保留作歷史紀錄。
+
 ```bash
 git clone https://github.com/shiyu-coder/Kronos.git ../Kronos
 pip install torch einops safetensors "huggingface_hub<1.0"
-HF_HUB_DISABLE_XET=1 python -c "from huggingface_hub import snapshot_download as d; [d(f'NeoQuasar/{m}', local_dir=f'../kronos_weights/{m}') for m in ['Kronos-Tokenizer-base', 'Kronos-small']]"
+HF_HUB_DISABLE_XET=1 python -c "from huggingface_hub import snapshot_download as d; [d(f'NeoQuasar/{m}', local_dir=f'../kronos_weights/{m}') for m in ['Kronos-Tokenizer-base', 'Kronos-base']]"
 export KRONOS_DIR=../Kronos KRONOS_WEIGHTS=../kronos_weights
-python research/kronos/forecast.py Kronos-small 64 4 2025-08-01 2026-11-20 reports/kronos_recent.parquet
-python research/kronos/evaluate.py reports/kronos_recent.parquet
+python research/kronos/forecast.py Kronos-base 64 4 2025-08-01 2026-11-20 reports/base_recent.parquet
+python research/kronos/evaluate.py reports/base_recent.parquet
 ```
 
 - 需要先跑過回測，`data/cache` 內才有快照資料。
@@ -78,8 +80,8 @@ python research/kronos/evaluate.py reports/kronos_recent.parquet
 ## 7. H1 機率分佈實驗
 
 ```bash
-python research/kronos/forecast.py Kronos-small 64 32 2025-08-01 2026-11-20 reports/kronos_distribution.parquet
-python research/kronos/evaluate.py reports/kronos_distribution.parquet
+python research/kronos/forecast.py Kronos-base 64 32 2025-08-01 2026-11-20 reports/base_distribution.parquet
+python research/kronos/evaluate.py reports/base_distribution.parquet
 ```
 
 - 使用第 6 節環境與相同固定快照。可使用開始日前的 64 日視窗暖身，訊號與五日結果都必須落在指定期間內。每檔從區間首個可用交易日起每五日一次。模型時間欄位以平日近似，評分按實際有成交的交易日。此取樣起點與舊版不同，比較時需用同批預測的平均訊號。

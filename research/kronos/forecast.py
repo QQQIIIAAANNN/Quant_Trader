@@ -2,7 +2,7 @@
 
 Needs the Kronos source and weights (see docs/backtest_kronos.md):
     KRONOS_DIR      clone of github.com/shiyu-coder/Kronos
-    KRONOS_WEIGHTS  folder with Kronos-Tokenizer-base and Kronos-small
+    KRONOS_WEIGHTS  folder with Kronos-Tokenizer-base and Kronos-base
 
 Usage:
     python research/kronos/forecast.py <model> <lookback> <samples> <start> <end> <out.parquet>
@@ -36,6 +36,8 @@ def load_bars(symbol: str) -> pd.DataFrame:
 
 @lru_cache(maxsize=1)
 def load_predictor(model_name: str):
+    if model_name != "Kronos-base":
+        raise ValueError("目前只支援 Kronos-base")
     import torch
 
     sys.path.append(os.environ["KRONOS_DIR"])

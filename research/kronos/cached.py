@@ -1,4 +1,4 @@
-"""Kronos-small 的 CPU 推論。相同視窗只計算一次歷史前綴，保留逐路徑抽樣。"""
+"""Kronos-base 的 CPU 推論。相同視窗只計算一次歷史前綴，保留逐路徑抽樣。"""
 
 import numpy as np
 import torch

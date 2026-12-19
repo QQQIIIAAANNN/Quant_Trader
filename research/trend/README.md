@@ -11,7 +11,6 @@ import os
 from huggingface_hub import snapshot_download
 for name, revision in {
     "Kronos-Tokenizer-base": "0e0117387f39004a9016484a186a908917e22426",
-    "Kronos-small": "901c26c1332695a2a8f243eb2f37243a37bea320",
     "Kronos-base": "2b554741eca47781b64468546e77fef3e85130e6",
 }.items():
     snapshot_download("NeoQuasar/" + name, revision=revision,

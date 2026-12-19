@@ -11,7 +11,7 @@ momentum: 126
 volatility: 60
 validation_start: "2025-09-10"
 threshold: 0.70
-models: [Kronos-small, Kronos-base]
+models: [Kronos-base]
 training: {seed: 42, batch: 32, rank: 4, epochs: 8, lr: 0.001}
 sec_cik:
   AAPL: 320193

@@ -42,7 +42,7 @@ def test_cached_matches_reference():
         pytest.skip("無 Kronos 研究環境")
     import torch
 
-    predictor = load_predictor("Kronos-small")
+    predictor = load_predictor("Kronos-base")
     assert not predictor.model.training and not predictor.tokenizer.training
     dates = pd.bdate_range("2025-04-01", periods=69)
     close = 100 + np.sin(np.arange(len(dates)))

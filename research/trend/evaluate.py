@@ -52,7 +52,7 @@ def compare(market, start, end, tag, predictions=None):
                 "fundamental": select(frame[frame.trend & frame.quality])}
     if predictions is not None:
         keys = ["symbol", "date"]
-        cols = [c for c in predictions if c.startswith("Kronos-")]
+        cols = [c for c in predictions if c.startswith("Kronos-base_r")]
         pred = predictions.loc[predictions.market == market.value, keys + ["end", "net"] + cols]
         frame = frame.merge(pred, on=keys, how="outer", validate="one_to_one", suffixes=("", "_pred"))
         if not frame.end.eq(frame.end_pred).all() or not np.allclose(frame.net, frame.net_pred):
@@ -90,7 +90,7 @@ def compare(market, start, end, tag, predictions=None):
 def calibration(predictions):
     rows = []
     for market, frame in predictions.groupby("market"):
-        for name in [c for c in frame if c.startswith("Kronos-")]:
+        for name in [c for c in frame if c.startswith("Kronos-base_r")]:
             actual = frame.net > 0
             high = frame[name] >= PARAMS["threshold"]
             rows.append(dict(market=market, model=name, n=len(frame), base=actual.mean(),

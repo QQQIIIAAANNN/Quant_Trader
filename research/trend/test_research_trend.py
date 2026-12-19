@@ -72,7 +72,7 @@ def test_top_three_no_future_ranking_and_real_costs():
 
 def test_high_probability_coverage():
     frame = pd.DataFrame({"market": "TW", "net": [.01, -.01, .02, .01],
-                          "Kronos-test": [.7, .9, .4, .6]})
+                          "Kronos-base_r0": [.7, .9, .4, .6]})
     result = calibration(frame).iloc[0]
     assert result.coverage == .5 and result.precision == .5 and result.hit == .5
 
