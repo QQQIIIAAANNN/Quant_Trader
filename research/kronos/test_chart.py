@@ -138,3 +138,13 @@ def test_calendar_revision_preserves_first_target(tmp_path):
     files = list((root / live["day"]).glob("*.csv"))
     assert len(files) == 2
     assert {pd.read_csv(p).target.iloc[-1] for p in files} == {"2027-03-24", "2027-03-26"}
+
+
+def test_volatility_reference_uses_trading_days_across_frequencies():
+    dates = pd.bdate_range("2025-02-17", periods=20)
+    paths = np.full((2, len(dates), 4), 103.)
+    for freq in ("D", "W", "M"):
+        point = chart.projected(paths, dates, freq, 100., .03)[-1]
+        assert point["hv_low"] == pytest.approx(100*np.exp(-chart.Z90*.03*np.sqrt(20)))
+        assert point["hv_high"] == pytest.approx(100*np.exp(chart.Z90*.03*np.sqrt(20)))
+        assert point["close"] == point["p10"] == point["p90"] == 103.

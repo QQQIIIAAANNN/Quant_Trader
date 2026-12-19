@@ -8,6 +8,7 @@
 :root{--ink:#122e42;--muted:#536d80;--line:#dde6ec;--teal:#006c66;--blue:#4e52c4;--up:#ca3945;--down:#04805e}
 body{margin:0;background:#f3f6f8;color:var(--ink);font:14px/1.55 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
 main,header>div{max-width:1480px;padding:0 3%;margin:auto}
+header a{color:#abefe3;text-decoration:none;font-weight:650}header a:hover{text-decoration:underline}
 header{background:#102c40;color:#d4e5ec}
 header>div,.row,.group,.brand,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 header>div,.row{justify-content:space-between}
@@ -43,6 +44,9 @@ section{padding:18px 20px}
 #metrics b{display:block;font-size:20px;color:#373f96;letter-spacing:-.03em;white-space:nowrap}
 #metrics small{font-size:12px}
 #tools{gap:9px}
+#method{padding:4px 6px;font-size:13px}
+#evidence{margin:-4px 0 14px;font-size:13px;color:var(--muted)}
+#evidence b{color:#73541f}
 #tools button{padding:5px 11px}
 #tools label{font-size:13px;white-space:nowrap;cursor:pointer}
 input{accent-color:#4959b8;vertical-align:middle}
@@ -90,7 +94,7 @@ section{padding:13px 11px}.group,.row{gap:8px}#metrics{grid-template-columns:1fr
 </style>
 <header><div><div class="brand">
 <svg width="27" height="27" viewBox="0 0 27 27" fill="none" stroke="#75e2cc" stroke-width="1.8" aria-hidden="true"><path d="M5 8v17m8-22v19m8-22v16"/><path fill="#75e2cc" d="M3 12h4v8H3zm16-8h4v8h-4z"/><path fill="#102c40" d="M11 7h4v10h-4z"/></svg>
-QUANT TRADER <span>KRONOS-BASE</span></div><div class="mutedDate" id="stamp"></div></div></header>
+QUANT TRADER <span>KRONOS-BASE</span></div><div class="group"><div class="mutedDate" id="stamp"></div><!--accuracy--></div></div></header>
 <main>
 <div class="row top">
 <div><h1>K 線預測</h1><p id="asof"></p></div>
@@ -104,12 +108,13 @@ QUANT TRADER <span>KRONOS-BASE</span></div><div class="mutedDate" id="stamp"></d
 </div>
 <label>預測期　<select id="horizon"><option value="5">5 個交易日</option><option value="20" selected>20 個交易日</option><option value="60">60 個交易日</option></select></label>
 </div>
-<div id="metrics"></div>
+<div id="metrics"></div><p id="evidence" hidden></p>
 <div id="tools" class="row">
 <nav id="frame" aria-label="K 線週期"><button value="D">日 K</button><button value="W">週 K</button><button value="M">月 K</button></nav>
 <div class="group">
 <label><input type="checkbox" id="ma" checked>均線</label>
-<label><input type="checkbox" id="band" checked>預測區間</label>
+<label><input type="checkbox" id="band" checked>區間</label>
+<select id="method" aria-label="區間方法"><option value="model">模型 P10–P90</option><option value="hv">近 20 日波動</option></select>
 <button id="less" aria-label="縮小">−</button><button id="more" aria-label="放大">＋</button>
 <button id="reveal" hidden>揭曉實際走勢</button>
 </div></div>
@@ -127,7 +132,7 @@ QUANT TRADER <span>KRONOS-BASE</span></div><div class="mutedDate" id="stamp"></d
 <details><summary>如何閱讀預測與歷史回放</summary>
 <p>行情採 Yahoo 還原價，成交量以股計。日 K 輸入最近 64 個交易日，由 Kronos-base 原始生成模型取樣 32 條路徑。圖中未套用另行微調的二元分類頭。價格為模型估值，未套用交易所升降單位或漲跌停限制。</p>
 <p>每條路徑先依交易所日曆聚合，再分別取開、高、低、收的中位數。高低價包含開收價。預測起點或終點若在週、月中，截斷處的 K 棒只包含該段交易日。橫軸每格為一根 K 棒，移動游標或點按查看涵蓋日期。未來休市日仍可能變動。</p>
-<p>藍色 K 棒空心為漲、實心為跌。藍色區間表示各期收盤價的第 10 至 90 百分位。上漲路徑按期末收盤高於截止收盤的次數計算。這些數字未經機率校準，無法保證實際價格涵蓋率。遠期誤差可能擴大，尤其在行情急漲急跌時。</p>
+<p>藍色 K 棒空心為漲、實心為跌。藍色區間表示各期收盤價的第 10 至 90 百分位。切換近 20 日波動時，綠色區間以截止收盤和近 20 日對數報酬波動估算，預測 K 棒仍來自 Kronos-base。上漲路徑按期末收盤高於截止收盤的次數計算。這些數字未經機率校準，無法保證實際價格涵蓋率。遠期誤差可能擴大，尤其在行情急漲急跌時。</p>
 <p>回放使用本次還原價快照，從截止日當天及以前的資料重建一次預測。後續行情只供揭曉對照。方向相符以預測期末收盤中位數與實際收盤，相對截止收盤同為上漲、平盤或下跌計算。資料商事後還原與修訂可能影響結果，單次回放無法估算勝率。所有資訊僅供研究，未連動模擬交易。</p>
 </details>
 </main>
@@ -166,7 +171,7 @@ for(const b of $('market').children){
 $('reveal').onclick=()=>{reveal=!reveal;render()};
 $('more').onclick=()=>{zoom=Math.max(.4,zoom/1.5);render()};
 $('less').onclick=()=>{zoom=Math.min(2.5,zoom*1.5);render()};
-$('band').onchange=$('ma').onchange=()=>render();
+$('method').onchange=$('band').onchange=$('ma').onchange=()=>render();
 function watch(){
  const market=entries[symbol].market;
  active('market',market);
@@ -215,10 +220,11 @@ function facts(){
  });
  add(f,'small','正數為淨買超，連續天數最多回看 20 個交易日。');
 }
+function useHV(){return $('method').value==='hv'}
 function legend(){
  $('legend').replaceChildren();
  const items=[[red,'上漲'],[teal,'下跌'],[blue,'預測 K']];
- if($('band').checked)items.push(['#c9cdf9','收盤 P10–P90']);
+ if($('band').checked)items.push(useHV()?['#7bbeb3','近 20 日波動區間']:['#c9cdf9','收盤 P10–P90']);
  if($('ma').checked)items.push([amber,'MA5'],[azure,'MA20']);
  if(reveal)items.push([orange,'實際收盤']);
  for(const [color,text] of items){
@@ -234,8 +240,16 @@ function render(){
  $('change').textContent=pct(d.change);$('change').className=color(d.change);
  $('metrics').replaceChildren();
  for(const [k,v] of [['期末收盤中位數',fmt(p.close)],['中位報酬',pct(p.close/d.last-1)],
-                     ['期末收盤 P10–P90',fmt(p.p10)+' – '+fmt(p.p90)],['期末上漲路徑',p.up+' / '+payload.samples]]){
+                     useHV()?['波動參考區間',fmt(p.hv_low)+' – '+fmt(p.hv_high)]:['期末收盤 P10–P90',fmt(p.p10)+' – '+fmt(p.p90)],['期末上漲路徑',p.up+' / '+payload.samples]]){
   const el=add($('metrics'),'div','');add(el,'small',k);add(el,'b',v);
+ }
+ const result=payload.evidence?.find(r=>r.market===item.market&&r.horizon===days&&r.end<=d.day);
+ $('evidence').hidden=past||!result;
+ $('evidence').replaceChildren();
+ if(!past&&result){
+  const rate=v=>(100*v).toFixed(1)+'%';
+  add($('evidence'),'b','歷史回放 · '+result.dates+' 個起點　');
+  $('evidence').append('實際收盤落在模型區間內 '+rate(result.raw_coverage)+'，近 20 日波動區間 '+rate(result.hv_coverage)+'。兩者目標均為 80%。');
  }
  $('more').disabled=zoom<=.4;$('less').disabled=zoom>=2.5;
  $('reveal').hidden=!past;$('reveal').textContent=reveal?'隱藏實際走勢':'揭曉實際走勢';
@@ -272,7 +286,7 @@ function draw(){
  actualCount=history.length;bars=history.concat(future);
  const step=(right-left)/bars.length,x=i=>left+(i+.5)*step,split=left+step*actualCount;
  const prices=bars.flatMap(r=>[r.low,r.high]);
- if($('band').checked)future.forEach(r=>prices.push(r.p10,r.p90));
+ if($('band').checked)future.forEach(r=>useHV()?prices.push(r.hv_low,r.hv_high):prices.push(r.p10,r.p90));
  if(reveal)future.forEach(r=>{if(d.actual[r.end]!=null)prices.push(d.actual[r.end])});
  const ma=[];
  if($('ma').checked)for(const [period,ink] of [[5,amber],[20,azure]]){
@@ -301,11 +315,11 @@ function draw(){
  }
  if($('band').checked){
   const bound=k=>[[x(actualCount-1),y(d.last)],...future.map((r,i)=>[x(i+actualCount),y(r[k])])];
-  const upper=bound('p90'),lower=bound('p10');
-  c.fillStyle='#6566df21';c.beginPath();
+  const upper=bound(useHV()?'hv_high':'p90'),lower=bound(useHV()?'hv_low':'p10');
+  c.fillStyle=useHV()?'#12896c22':'#6566df21';c.beginPath();
   [...upper,...lower.slice().reverse()].forEach(([a,b],i)=>i?c.lineTo(a,b):c.moveTo(a,b));
   c.closePath();c.fill();
-  for(const pts of [upper,lower])line(pts,'#9d9fe3',1,[3,3]);
+  for(const pts of [upper,lower])line(pts,useHV()?'#4da496':'#9d9fe3',1,[3,3]);
  }
  line([[split,top-6],[split,volY]],'#8583c9',1,[4,4]);
  label('預測區',Math.min(split+4,right-32),13,blue);
@@ -353,7 +367,8 @@ function tooltip(){
  add(tip,'b',(forecast?'預測 ':'歷史 ')+r.start+(r.start===r.end?'':' ～ '+r.end));
  const rows=[['開盤',r.open],['最高',r.high],['最低',r.low],['收盤',r.close]];
  if(forecast){
-  rows.push(['P10',r.p10],['P90',r.p90]);
+  if(useHV())rows.push(['參考下界',r.hv_low],['參考上界',r.hv_high]);
+  else rows.push(['P10',r.p10],['P90',r.p90]);
   if(reveal)rows.push(['實際收盤',series().actual[r.end]]);
  }else rows.push(['成交量',r.volume]);
  for(const [k,v] of rows){const el=add(tip,'div','');add(el,'span',k);add(el,'span',v==null?'無資料':fmt(v,k==='成交量'?0:2))}

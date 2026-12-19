@@ -4,7 +4,9 @@
 
 ## 1. 專案現況
 
-用 `python -m research.kronos.chart` 產生 [日、週、月 K 預測與歷史回放](forecast.md)。預測專用資料與固定回測快照分開。
+用 `python -m research.kronos.chart` 產生 [日、週、月 K 預測與歷史回放](forecast.md)。預測專用資料與固定回測快照分開。每次會同步更新 `reports/accuracy.html`，保留 `data/forecast/published/` 才能持續核對前瞻預測。多期回放已驗證，見 [Kronos 第 9 節](backtest_kronos.md#9-多期回放與收盤區間校準)。原始路徑及校準區間皆未用於風控。
+
+已修正停牌、開盤價與最低費用，最新績效以[同期間每日比較](backtest_etf.md#每日樣本外實測)和[訊號拆解](backtest_stocks.md#成交修正與個股訊號拆解)為準。早期選參報告保留原始數字。
 
 目前的趨勢訓練與預測統一使用 [Kronos-base](../research/trend/README.md)。另有獨立的 [市場觀察器](monitor.md)，用 `monitor` 更新事件與上市櫃成交排行。它不會改變交易池、情緒分數或買賣。Windows 每日腳本在模擬盤後執行一次。
 
@@ -21,7 +23,7 @@
   - 用 `--profile etf|stocks` 選擇。
 - **指令**：`python -m quant_trader.cli --profile <p> <command>`。
   - command 有 `fetch`、`backtest`、`scan`、`sweep --grid <檔名>`、`paper`、`news`。
-- **測試**：`pytest -q`，研究測試另加 `research/kronos research/trend`。
+- **測試**：`pytest -q`，完整測試用 `python -m pytest -q tests research`。
 - **使用者的 Windows**：每天由 `scripts/daily.bat` 跑兩個設定組合的 `news` 與 `paper`。改到這兩條路徑要特別小心。
 
 ### 已完成的回測結論
@@ -35,7 +37,7 @@
 ### 已知的問題
 
 - **存活者偏差**：個股池是今天的贏家，回測結果偏高。
-- **樣本外回撤超標**：個股最大回撤台股 25.4%、美股 22.3%，超過上線門檻 20%。
+- **樣本外回撤超標**：個股最大回撤台股 25.7%、美股 22.3%，超過上線門檻 20%。
 - **ETF 交易次數不足**：10 年不到 100 筆，達不到原本為個股設計的門檻。
 
 ### 回測規則（不要破壞）

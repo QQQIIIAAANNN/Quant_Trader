@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quant Trader · 預測驗證</title>
+<style>
+*{box-sizing:border-box}
+:root{--navy:#102c40;--ink:#123044;--dim:#506d7d;--line:#dce6eb;--teal:#007369;--indigo:#565ac4}
+body{margin:0;color:var(--ink);background:#f2f6f8;font:14px/1.6 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{margin:auto;max-width:1220px;padding:0 3%}
+header{background:var(--navy);color:white}
+header>div,.row,.controls,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header>div,.row{justify-content:space-between}
+header>div{padding-block:16px}
+header b{letter-spacing:2px;font-size:15px}header a{color:#aff3e3;text-decoration:none;font-weight:650}
+header a:hover{text-decoration:underline}
+h1,h2,p{margin:0}
+h1{font-size:26px}h2{font-size:18px}
+p,small,footer,.note{color:var(--dim);font-size:13px}
+.top{margin:22px 0 18px}
+nav{background:#e6edf1;padding:4px;gap:2px;border-radius:9px}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;padding:6px 14px;border-radius:6px}
+button:hover{background:#ffffff75}
+button[aria-pressed=true]{color:var(--teal);font-weight:700;background:white;box-shadow:0 1px 4px #28415320}
+.panel,article{background:white;border:1px solid var(--line);padding:20px;border-radius:13px}
+#queue{padding-block:13px;border-left:4px solid var(--teal)}
+#queue b{font-size:15px}
+#queue p{margin-top:2px}
+#switch{margin:23px 0 14px}
+#switch nav button[aria-pressed=true]{background:var(--navy);color:white}
+#metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+article{padding:16px 18px}
+article strong{display:block;font-size:27px;letter-spacing:-.03em;font-weight:680;line-height:1.5}
+article small{display:block}
+article b{font-size:13px}
+.panels{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;margin-top:14px}
+.panels>section{min-width:0}
+.cover{display:grid;grid-template-columns:7em 1fr 4.2em;gap:10px;align-items:center;margin:22px 0}
+.cover b:last-child{text-align:right}
+.track{height:13px;background:#edf2f5;border-radius:4px;position:relative}
+.track:after{content:"";position:absolute;left:80%;height:23px;top:-5px;width:2px;background:#223d50}
+.fill{height:100%;border-radius:4px}
+hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+table{border-collapse:collapse;width:100%;text-align:right;margin:10px 0;white-space:nowrap;font-size:13px}
+td,th{padding:9px 6px;border-bottom:1px solid #e7edf2}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+th{font-weight:550;color:var(--dim)}
+tr:last-child td{border:none}
+.scroll{max-height:355px;overflow:auto}
+.scroll th{position:sticky;top:0;background:white}
+.tag{font-size:12px;color:var(--teal);padding:3px 9px;border-radius:5px;background:#e3f5f1}
+#empty{padding:36px;text-align:center}#empty p{margin-top:8px}
+#hint{margin-top:12px}
+footer{padding:22px 0 32px}
+[hidden]{display:none!important}
+@media(max-width:970px){#metrics{grid-template-columns:1fr 1fr}.panels{grid-template-columns:1fr}.panel,article{padding:16px}}
+@media(max-width:580px){body{font-size:13px}button{padding:6px 11px}h1{font-size:22px}h2{font-size:16px}
+.top{margin:14px 0}.controls{gap:7px}#metrics{gap:8px}article{padding:12px}article strong{font-size:23px}
+small,p,.note,.tag,table,footer{font-size:12px}.cover{grid-template-columns:6.6em 1fr 3.8em;gap:6px}.panel{padding:13px}
+td,th{padding:8px 4px}#switch{margin-top:16px}}
+</style>
+<header><div><b>QUANT TRADER</b><!--chart--></div></header>
+<main>
+ <div class="row top">
+  <div><h1>預測驗證</h1><p id="stamp"></p></div>
+  <div class="controls">
+   <nav aria-label="市場" id="market"><button value="TW">台股</button><button value="US">美股</button></nav>
+   <nav aria-label="預測期間" id="horizon"><button value="5">5 日</button><button value="20">20 日</button><button value="60">60 日</button></nav>
+  </div>
+ </div>
+ <section id="queue" class="panel" aria-live="polite"><div class="row"><b id="queueTitle"></b><span id="next" class="tag"></span></div><p id="status"></p></section>
+ <div class="row" id="switch">
+  <nav aria-label="評估來源" id="source"><button value="holdout">歷史回放</button><button value="forward">前瞻核對</button></nav>
+  <p id="range"></p>
+ </div>
+ <section id="empty" class="panel" hidden><h2></h2><p></p></section>
+ <div id="detail">
+  <div id="metrics"></div>
+  <div class="panels">
+   <section class="panel">
+    <div class="row"><h2>收盤落在區間內的比例</h2><span class="tag">目標 80%</span></div>
+    <div id="bars"></div>
+    <p id="fit"></p>
+    <hr>
+    <h2>區間寬度與代價</h2>
+    <table><thead><tr><th>方法</th><th>平均寬度</th><th>區間分數 ↓</th></tr></thead><tbody id="cost"></tbody></table>
+    <p>分數為區間寬度加上越界距離的 10 倍，再除以起點價格。越低越好，可避免只靠放寬區間提高涵蓋率。</p>
+   </section>
+   <section class="panel">
+    <div class="row"><h2>逐期方向命中率</h2><span class="tag" id="period"></span></div>
+    <div class="scroll"><table><thead><tr><th>預測起點</th><th>命中 / 檔數</th><th>模型</th><th>一律看漲</th></tr></thead><tbody id="byDate"></tbody></table></div>
+    <p>以收盤中位數判斷漲、平、跌。上漲路徑占比達 70% 的子集合另列在上方，供檢查模型是否過度自信。</p>
+   </section>
+  </div>
+  <p id="hint"></p>
+ </div>
+ <footer>日期依當地市場。僅供研究，預測方向命中率與扣除成本後的交易勝率分開計算。台美股各自統計，同日股票可能受相同事件影響。資料採現有股票池，含存活者偏差。歷史回放與前瞻核對不合併。</footer>
+</main>
+<script>
+const data=__DATA__;
+const $=id=>document.getElementById(id);
+const pct=v=>v==null||!Number.isFinite(v)?'—':(100*v).toFixed(1)+'%';
+const state={market:'TW',horizon:20,source:data.scores.some(d=>d.source==='holdout')?'holdout':'forward'};
+function add(parent,tag,value,cls){
+ const el=document.createElement(tag);
+ if(value!=null) el.textContent=value;
+ if(cls)el.className=cls;
+ parent.append(el);return el;
+}
+function card(label,value,comment,explain){
+ const el=add($('metrics'),'article');
+ add(el,'b',label);add(el,'strong',value);add(el,'small',comment);add(el,'small',explain);
+}
+function row(id,values){
+ const r=add($(id),'tr');values.forEach(v=>add(r,'td',v));
+}
+function draw(){
+ const live=state.source==='forward';
+ for(const key of Object.keys(state)){
+  $(key).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.value===String(state[key]))));
+ }
+ const match=d=>d.market===state.market && d.horizon===state.horizon;
+ const take=d=>match(d)&&d.source===state.source;
+ const q=data.counts.find(match)||{};
+ const title=(state.market==='TW'?'台股':'美股')+' · '+state.horizon+' 個交易日';
+ $('queueTitle').textContent=title+'　前瞻已核對 '+(q.settled||0)+' 筆';
+ $('next').textContent=q.next?'下次到期　'+q.next:'目前沒有待到期預測';
+ $('status').textContent='待到期 '+(q.pending||0)+'　到期缺價 '+(q.missing||0)+'　時間不符 '+(q.excluded||0)+'　／　只計入開盤前留存且已取得到期收盤價的預測。';
+ const s=data.scores.find(take);
+ $('detail').hidden=!s;$('empty').hidden=!!s;
+ $('range').textContent=s?s.first+' 至 '+s.end+'　·　'+s.dates+' 個起點　·　'+s.n+' 筆':'';
+ if(!s){
+  $('empty').querySelector('h2').textContent=live?'尚無可核對的前瞻結果':'尚無歷史驗證結果';
+  $('empty').querySelector('p').textContent=live?'到期後更新 K 線預測，即可用新行情核對。未到期和缺價都不算命中或失誤。':'請先執行多期回放，再產生驗證頁。';
+  return;
+ }
+ for(const id of ['metrics','bars','cost','byDate'])$(id).replaceChildren();
+ card('方向命中率',pct(s.hits/s.n),'一律看漲　'+pct(s.rising/s.n),'模型命中 '+s.hits+' / '+s.n+' 筆');
+ card('平均絕對誤差 ↓',pct(s.mae),'價格不變　'+pct(s.flat_mae),'以起點收盤價為分母');
+ card('上漲機率誤差 ↓',s.brier.toFixed(3),'每次猜 50%　0.250','Brier 分數，越低越好');
+ card('看漲 ≥ 70% 時實際上漲',pct(s.strong_up/s.strong_n),'平均預測　'+pct(s.strong_prob),s.strong_up+' / '+s.strong_n+' 筆　·　'+s.strong_dates+' 個起點');
+ for(const [key,label,color] of [['raw','Kronos-base','#565ac4'],['adjusted','校準後','#007369'],['hv','近 20 日波動','#8a9ead']]){
+  const v=s[key+'_coverage'];if(v==null) continue;
+  const el=add($('bars'),'div',null,'cover');add(el,'b',label);
+  const fill=add(add(el,'div',null,'track'),'div',null,'fill');
+  fill.style.width=(v*100)+'%';fill.style.background=color;add(el,'b',pct(v));
+  row('cost',[label,pct(s[key+'_width']),pct(s[key+'_score'])]);
+ }
+ const f=data.fits.find(match);
+ $('fit').textContent=live?'前瞻只核對當時保存的原始區間。':
+  (f&&f.scale!=null?'校準使用 '+f.fit_dates+' 個已到期起點。':'校準期未滿 5 個起點，保留原始區間。')+'校準資料截至 '+data.cut+'，跨期樣本排除。';
+ $('period').textContent=s.dates+' 個起點';
+ data.dates.filter(take).reverse().forEach(d=>row('byDate',[d.first,d.hits+' / '+d.n,pct(d.hits/d.n),pct(d.rising/d.n)]));
+ const fails=stage=>data.failures.find(d=>match(d)&&d.stage===stage)?.n||0;
+ $('hint').textContent=live?'連續產生的預測可能重疊，請勿將每筆當作獨立樣本。':
+  '同期間每批預測不重疊。模型無效輸出已排除，校準期 '+fails('fit')+' 筆，驗證期 '+fails('holdout')+' 筆。模型與基準使用相同的有效樣本。歷史波動區間以最近 20 日對數報酬估算。';
+}
+$('stamp').textContent='Kronos-base　／　更新於 '+data.generated;
+for(const k of Object.keys(state))$(k).querySelectorAll('button').forEach(b=>b.onclick=()=>{state[k]=k==='horizon'?+b.value:b.value;draw()});
+draw();
+</script>
+</html>

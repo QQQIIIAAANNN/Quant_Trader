@@ -32,3 +32,22 @@ python -m research.kronos.chart
 2. 歷史週、月 K 取首開、最高、最低、末收與成交股數總和。預測每條路徑先聚合，高低價包住該段所有解碼價格，再分別取四個欄位的路徑中位數。截止日兩側分開計算，因此同一週或月份可能拆成歷史、預測兩根部分 K 棒。中位數 K 棒未必對應任何一條實際取樣路徑，價格也未約束至交易所升降單位或漲跌停。
 3. `data/forecast/` 保存獨立的行情與模型路徑，原本 `data/cache/` 的回測快照維持不變。`reports/forecast.csv` 是本次輸出。每個截止日、每個標的首次產生的前瞻紀錄另存 `data/forecast/published/<日期>/<代號>.csv`，同日重跑不覆寫。交易日曆更新導致到期日變動時另存帶到期日後綴的修正版，評估時需明確區分版本，避免重複計數。日後評估必須核對實際產生時間 `generated`、起點 `as_of`、到期日 `target` 和還原價格基準。
 4. 歷史回放只使用截止日前的輸入進行推論，揭曉時才顯示後續資料。還原行情可能反映事後股利、拆股及資料商修訂，回放不寫入前瞻紀錄。單一回放日期無法驗證長期準確率。
+
+## 預測驗證與前瞻核對
+
+用 `reports/accuracy.html` 切換市場與 5、20、60 日。預測頁的「近 20 日波動」可切換參考區間，仍保留原始 K 棒和上漲路徑數。上方的涵蓋率依同市場、同預測期間的所有標的計算，並非所選股票單獨的成績。回放時隱藏這些統計。區間算法與結果見[多期回放](backtest_kronos.md#9-多期回放與收盤區間校準)。
+
+要建立歷史驗證，先完成兩個 profile 的 `fetch`，保留 2026-11-30 快照與前述模型環境，再從專案根目錄執行。第一次回放會對每檔股票做多期推論，CPU 可依資源調整工作數。
+
+```bash
+OMP_NUM_THREADS=1 python -m research.kronos.validation --workers 4
+python -m research.kronos.chart
+python -m quant_trader.cli dashboard
+```
+
+- `validation` 重建歷史，結果寫入 `reports/validation/history.csv`。若只要前瞻追蹤，可略過。Windows 可以直接執行 `python -m research.kronos.validation`。
+- `chart` 每次更新行情及預測後，會讀取本機歷次留存資料，同時更新驗證頁。若只想從已有資料重算驗證，執行 `python -m research.kronos.accuracy`，不會下載行情或執行模型。
+- `dashboard` 的報表來源另需先執行兩組 `compare`。頁首會連至同資料夾內已有的預測、驗證與觀察頁。
+- 所有明細位於 `reports/validation/`。前瞻紀錄為 `ledger.csv`，校準參數為 `calibration.csv`，歷史驗證為 `holdout.csv`，按市場、期間和日期彙整的結果為 `scores.csv` 與 `dates.csv`。校準只評估區間，不修改預測留存值。
+
+前瞻核對只接受起點收盤後、下一個交易日開盤前產生的紀錄。每檔同一起點和期間只取一筆，同到期日保留首次產生的數值，有修訂則採開盤前最後修訂的到期日。不符合時限的列為 `excluded`。到期日收盤後再等 30 分鐘，此前列為 `pending`。只從起點與到期日都有成交的同一份還原行情計算實際報酬，再換回當初預測的價格基準。無行情或臨時休市列為 `missing`，不往前補值，也不另換到期日。只有 `settled` 納入分母。連續多日產生的前瞻預測會有期間重疊。

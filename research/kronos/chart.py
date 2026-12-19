@@ -5,6 +5,7 @@ from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
+from statistics import NormalDist
 
 import numpy as np
 import pandas as pd
@@ -20,6 +21,7 @@ ROOT = resolve_path("data/forecast")
 LOOKBACK, SAMPLES, HORIZON = 64, 32, 60
 FREQUENCIES = {"D": "D", "W": "W-SUN", "M": "M"}
 PERIODS = (5, 20, HORIZON)
+Z90 = NormalDist().inv_cdf(.9)
 
 
 @lru_cache
@@ -67,7 +69,7 @@ def load_quotes(symbol, end):
     return raw.loc[:end].dropna().query("volume > 0")
 
 
-def paths(symbol, history, dates):
+def paths(symbol, history, dates, *, audit=False):
     """快取鍵只含當時可見的行情、日曆與模型設定。"""
     window = history[COLUMNS].tail(LOOKBACK)
     if len(window) != LOOKBACK or window.index[-1] >= dates[0]:
@@ -82,6 +84,9 @@ def paths(symbol, history, dates):
         predictor = load_predictor("Kronos-base")
         torch.manual_seed(42 + SYMBOLS.index(symbol))
         result = sample_bars(predictor, window, pd.Series(window.index), pd.Series(dates), SAMPLES)
+        # 研究回放逐期間檢查失效點。無效資料不可寫進正式預測快取。
+        if audit and (not np.isfinite(result).all() or result.min() <= 0):
+            return result
         validate(result, len(dates))
         folder.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp.npy")
@@ -113,7 +118,7 @@ def historical(frame, frequency):
     return result.tail(210).round(5).to_dict("records")
 
 
-def projected(bars, dates, frequency, last):
+def projected(bars, dates, frequency, last, daily_vol=0.):
     """逐路徑聚合，週月跨越截止日的部分只列尚未發生的交易日。"""
     rows = []
     for i, j in groups(dates, frequency):
@@ -121,7 +126,9 @@ def projected(bars, dates, frequency, last):
         # 解碼器無 OHLC 約束，高低價必須包住同一條路徑的所有價格。
         close = segment[:, -1, 3]
         lo, mid, hi = np.quantile(close, [.1, .5, .9])
+        width = Z90 * daily_vol * np.sqrt(j)
         rows.append(dict(start=str(dates[i].date()), end=str(dates[j-1].date()),
+                         hv_low=last * np.exp(-width), hv_high=last * np.exp(width),
                          open=float(np.median(segment[:, 0, 0])), close=float(mid),
                          high=float(np.median(segment.max(axis=(1, 2)))),
                          low=float(np.median(segment.min(axis=(1, 2)))),
@@ -139,6 +146,7 @@ def scenario(symbol, frame, day, replay):
     dates = sessions(market, day, HORIZON)
     bars = paths(symbol, history, dates)
     last = float(history.close.iloc[-1])
+    daily_vol = np.log(history.close.tail(21)).diff().std()
     signal = technical(history, market).iloc[-1]
     output = dict(day=str(day.date()), last=last, change=last / float(history.close.iloc[-2])-1,
                   trend=bool(signal.trend), liquid=bool(signal.liquid),
@@ -146,7 +154,7 @@ def scenario(symbol, frame, day, replay):
     for freq in FREQUENCIES:
         periods = {"history": historical(history, freq)}
         for n in PERIODS:
-            periods[n] = projected(bars[:, :n], dates[:n], freq, last)
+            periods[n] = projected(bars[:, :n], dates[:n], freq, last, daily_vol)
         output[freq] = periods
     if replay:
         output["actual"] = {str(d.date()): float(x) for d, x in frame.loc[dates[0]:dates[-1], "close"].items()}
@@ -230,6 +238,13 @@ def save_records(payload, root, directory):
 
 def render(payload, directory):
     template = Path(__file__).with_name("chart.html").read_text(encoding="utf-8")
+    if (directory / "accuracy.html").is_file():
+        template = template.replace("<!--accuracy-->", '<a href="accuracy.html">預測驗證 ↗</a>')
+    scores = directory / "validation" / "scores.csv"
+    if scores.exists() and scores.stat().st_size > 1:
+        table = pd.read_csv(scores)
+        evidence = table.loc[table.source == "holdout", ["market", "horizon", "dates", "end", "raw_coverage", "hv_coverage"]]
+        payload = dict(payload, evidence=evidence.to_dict("records"))
     data = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     directory.mkdir(parents=True, exist_ok=True)
     page = directory / "forecast.html"
@@ -246,9 +261,12 @@ def main():
     args = parser.parse_args()
     data = build(args.symbols, pd.Timestamp.now(tz="UTC"), context=not args.prices_only)
     directory = resolve_path("reports")
-    page = render(data, directory)
+    from research.kronos.accuracy import refresh
+
+    directory.mkdir(parents=True, exist_ok=True)
     save_records(data, ROOT / "published", directory)
-    print(page)
+    print(refresh(directory, link_to_chart=True))
+    print(render(data, directory))
 
 
 if __name__ == "__main__":
