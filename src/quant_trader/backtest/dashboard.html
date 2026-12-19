@@ -62,6 +62,16 @@ footer{margin:20px 0 36px;font-size:13px}
 <section><h2>配置表現</h2><p>選擇策略名稱切換圖表。配置比率以外的資金保留現金。</p>
 <div class="scroll"><table><thead><tr><th>策略</th><th>年化報酬</th><th>年化波動</th><th>最大回撤</th><th>Sharpe</th><th>獲利月份</th><th>勝過全額 ETF</th><th>最長水下交易日</th></tr></thead><tbody id="rows"></tbody></table></div>
 <small>勝過基準的比例按月計算。最長水下交易日指淨值連續低於前高的交易日數。個股池存在存活者偏差。</small></section>
+<section id="trend" hidden>
+<div class="row"><h2>個股動能實驗</h2><label>觀察期間<select id="sample"><option value="oos">長期回測</option><option value="post">模型公開後</option></select></label></div>
+<p id="range"></p>
+<div class="scroll"><table><thead><tr><th>策略</th><th>交易筆數</th><th>扣費命中率</th><th>勝過 ETF</th><th>名額使用率</th><th>年化報酬</th><th>最大回撤</th></tr></thead><tbody id="trendRows"></tbody></table></div>
+<p id="sensitivity"></p>
+<small>每 20 個交易日換倉，最多三檔。扣費命中率為個股淨報酬為正的比例。比較 ETF 時使用同持有期的 ETF 毛報酬。只計完整持有期，與上方終點不同。</small>
+<div id="accuracy"><h2 style="margin-top:20px">全體流動性合格樣本 · 模型辨識能力</h2>
+<div class="scroll"><table><thead><tr><th>模型</th><th>樣本數</th><th>全猜漲</th><th>方向正確率</th><th>分數 ≥70% 筆數</th><th>覆蓋率</th><th>高分命中率</th></tr></thead><tbody id="scoreRows"></tbody></table></div>
+<small>分類頭只訓練讀出層，微調另更新最後一層的低秩矩陣。高分樣本經過動能篩選與名額限制後才進入上表。少量樣本的高命中率無法證明穩定性。</small></div>
+</section>
 <section id="chips" hidden><div class="row"><h2>台股三大法人</h2><div class="row">
 <label>累計<select id="window"></select></label><label>預測<select id="horizon"></select></label></div></div>
 <div class="scroll"><table><thead><tr><th>市場狀態</th><th>法人</th><th>Rank IC</th><th>有效日數</th><th>淨買後上漲率</th><th>淨買後報酬</th><th>同組平均</th><th>差距</th></tr></thead><tbody id="flowRows"></tbody></table></div>
@@ -102,6 +112,7 @@ function render(){
    return {k,ys:d.curves[k].map(y=>{peak=Math.max(y,peak);return mode==="wealth"?y:y/peak-1})};
  });
  $("legend").innerHTML=series.map(({k})=>"<span>"+dot(k)+"</span>").join("");
+ trend();
  $("chips").hidden=market!=="TW"||!data.flows;
  draw();
 }
@@ -132,6 +143,35 @@ function draw(mouse){
  tip.innerHTML=dates[i]+series.map(({k,ys})=>"<div><span>"+dot(k)+"</span><b>"+(wealth?ys[i].toFixed(2):pct(ys[i]))+"</b></div>").join("");
  tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,X(i)>w/2?X(i)-tip.offsetWidth-8:X(i)+8))+"px";
 }
+function fillTable(id, rows) {
+ const body=$(id);
+ body.replaceChildren();
+ for(const values of rows){
+  const row=body.insertRow();
+  for(const value of values)row.insertCell().textContent=value??"—";
+ }
+}
+function strategyName(key){
+ const simple={benchmark:"全額 ETF",momentum:"動能",fundamental:"動能＋基本面"};
+ if(simple[key])return simple[key];
+ const [model,rank,extra]=key.split("_");
+ return model+(rank==="r4"?" 微調":" 分類頭")+(extra==="70"?" ≥70%":extra==="fund"?"＋基本面":"");
+}
+function trend(){
+ if(!data.summary)return;
+ const period=$("sample").value;
+ const rows=data.summary.filter(r=>r.market===market && r.period===period);
+ $("trend").hidden=!rows.length;
+ if(!rows.length)return;
+ const first=rows[0];
+ $("range").textContent=first.start+" — "+first.end+"　·　"+first.rounds+" 期";
+ fillTable("trendRows", rows.map(r=>[strategyName(r.strategy),r.trades,pct(r.hit),pct(r.beat),pct(r.slots_used),pct(r.cagr),pct(r.drawdown)]));
+ const phases=(data.sensitivity||[]).filter(r=>r.market===market && r.hit!=null).map(r=>r.hit);
+ $("sensitivity").textContent=period==="oos" && phases.length ? "動能策略採 "+phases.length+" 個有效換倉起點，命中率介於 "+pct(Math.min(...phases))+" 與 "+pct(Math.max(...phases))+"。":"";
+ $("accuracy").hidden=period!=="post"||!data.calibration;
+ if(!$("accuracy").hidden)fillTable("scoreRows",data.calibration.filter(r=>r.market===market).map(r=>[strategyName(r.model),r.n,pct(r.base),pct(r.hit),r.selected,pct(r.coverage),pct(r.precision)]));
+}
+$("sample").onchange=trend;
 function flows(){
  const state={RISK_ON:"風險偏好",NEUTRAL:"中性",RISK_OFF:"避險"};
  const names={trust:"投信",foreign:"外資",dealer:"自營商"};

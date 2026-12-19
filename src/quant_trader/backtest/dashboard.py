@@ -37,6 +37,10 @@ def _market_payload(directory: Path, market: str) -> dict:
 
 def write_dashboard(directory: Path) -> Path:
     payload = {m: _market_payload(directory, m) for m in ("TW", "US")}
+    for name in ("summary", "calibration", "sensitivity"):
+        table = directory / "trend" / f"{name}.csv"
+        if table.exists():
+            payload[name] = json.loads(pd.read_csv(table).to_json(orient="records"))
     flows = directory / "stocks_oos_flows.csv"
     if flows.exists():
         payload["flows"] = json.loads(pd.read_csv(flows).to_json(orient="records"))
