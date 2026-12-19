@@ -83,6 +83,9 @@ button.listRow[aria-current=true]{background:#e9f6f4;box-shadow:inset 3px 0 #108
 .head{background:#f6f8fa;color:var(--muted);font-size:12px;padding:9px 14px}
 #context{margin-top:16px}
 #context .row{margin-bottom:14px}
+#company{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;display:flex;flex-wrap:wrap;gap:8px 20px}
+#company b{color:#114d59}
+#company small{font-size:12px;width:100%}
 #facts{display:grid;grid-template-columns:1fr 1fr 1.35fr;gap:16px}
 #facts>div{padding-right:16px;border-right:1px solid var(--line)}
 #facts>div:last-child{border:0;padding:0}
@@ -143,7 +146,7 @@ QUANT TRADER <span>KRONOS-BASE</span></div><div class="group"><div class="mutedD
 <div id="watch"></div>
 </aside>
 </div>
-<section id="context"><div class="row"><h2>收盤觀察</h2><p>以下資料獨立列示，未納入價格模型</p></div><div id="facts"></div></section>
+<section id="context"><div class="row"><h2>收盤觀察</h2><p>以下資料獨立列示，未納入價格模型</p></div><div id="facts"></div><div id="company" hidden></div></section>
 <details><summary>如何閱讀預測與歷史回放</summary>
 <p>行情採 Yahoo 還原價，成交量以股計。日 K 輸入最近 64 個交易日，由 Kronos-base 原始生成模型取樣 32 條路徑。圖中未套用另行微調的二元分類頭。價格為模型估值，未套用交易所升降單位或漲跌停限制。</p>
 <p>每條路徑先依交易所日曆聚合，再分別取開、高、低、收的中位數。高低價包含開收價。預測起點或終點若在週、月中，截斷處的 K 棒只包含該段交易日。橫軸每格為一根 K 棒，移動游標或點按查看涵蓋日期。未來休市日仍可能變動。</p>
@@ -170,16 +173,26 @@ function active(id,key){
  for(const b of $(id).children)b.setAttribute('aria-pressed',String(b.value===key));
 }
 window.addEventListener('message',e=>{
- if(e.source!==parent||parent===window||!keys.includes(e.data?.ticker))return;
- mode='live';selectSymbol(e.data.ticker);
+ if(e.source!==parent||parent===window||!['TW','US'].includes(e.data?.market))return;
+ if([5,20,60].includes(e.data.horizon)&&days!==e.data.horizon){
+  days=e.data.horizon;$('horizon').value=days;reveal=false;
+ }
+ if(keys.includes(e.data.ticker)){
+  mode='live';selectSymbol(e.data.ticker);window.scrollTo(0,0);
+ }else if(entries[symbol].market!==e.data.market){
+  selectSymbol(keys.find(k=>entries[k].market===e.data.market)||symbol);
+ }else render();
 });
+function syncParent(){
+ if(window!==parent)parent.postMessage({market:entries[symbol].market,horizon:days},'*');
+}
 function selectSymbol(s){
- symbol=s;reveal=false;render();
+ symbol=s;reveal=false;render();syncParent();
 }
 for(const s of keys)add($('instrument'),'option',s.replace('.TW','')+'　'+entries[s].name).value=s;
 $('stamp').textContent='產生於 '+payload.generated.slice(0,16).replace('T',' ')+' 台北時間';
 $('instrument').onchange=e=>selectSymbol(e.target.value);
-$('horizon').onchange=e=>{days=Number(e.target.value);render()};
+$('horizon').onchange=e=>{days=Number(e.target.value);render();syncParent()};
 for(const b of $('frame').children)b.onclick=()=>{freq=b.value;zoom=1;render()};
 for(const b of $('mode').children)b.onclick=()=>{mode=b.value;reveal=false;render()};
 for(const b of $('market').children){
@@ -211,6 +224,22 @@ function watch(){
 function facts(){
  $('context').hidden=mode==='replay';
  $('facts').replaceChildren();
+ const company=$('company'),q=entries[symbol].quality;
+ company.replaceChildren();company.hidden=mode==='replay'||!q;
+ if(!company.hidden){
+  const value=x=>x==null?'資料不足':fmt(x);
+  const verdict=q.passed==null?'資料不足':q.passed?'符合研究條件':'未達研究條件';
+  add(company,'b','基本面快照 · '+verdict);
+  if(entries[symbol].market==='TW'){
+   add(company,'span','本益比 '+value(q.pe));
+   add(company,'span','個股歷史門檻 '+value(q.cutoff));
+   add(company,'span','股價淨值比 '+value(q.pbr));
+  }else{
+   add(company,'span','負債占資產 '+(q.liability_ratio==null?'—':fmt(q.liability_ratio*100)+'%')+(q.estimated?'（估算）':''));
+   add(company,'span',(q.period==='year'?'年度':'單季')+'淨利 '+(q.net_income==null?'—':value(q.net_income/1e8)+' 億美元'));
+  }
+  add(company,'small','研究評估日 '+q.as_of+'　'+(entries[symbol].market==='TW'?'估值日 ':'申報日 ')+q.available+'。僅供歷史研究，未列入盤後篩選或價格預測。');
+ }
  if(mode==='replay')return;
  const item=entries[symbol],d=series(),s=item.sector;
  function block(title){const el=add($('facts'),'div','');add(el,'h3',title);return el}

@@ -86,20 +86,24 @@ def rotation(day):
 
 
 def flows_for(symbol, day):
+    """當日未公布時仍保留已知歷史給策略，不能把不完整的一天存成快取。"""
+    flows = None
+
     def get():
-        df = fetch_institutional_flows(symbol, day.date() - timedelta(days=45), day.date())
-        if df.empty or df.index[-1] != day:
+        nonlocal flows
+        flows = fetch_institutional_flows(symbol, day.date() - timedelta(days=45), day.date())
+        if day not in flows.index or flows.loc[day, FLOW_COLUMNS].isna().any():
             raise ValueError("當日法人資料尚未公布")
-        return df
+        return flows
 
     try:
         flows = cached("chips_" + symbol, get, ROOT / str(day.date()))
-    except (ValueError, requests.RequestException) as exc:
+    except (KeyError, ValueError, requests.RequestException) as exc:
         logging.warning("%s 法人資料缺漏 %s", symbol, type(exc).__name__)
-        return None
+        return flows, None
     cal = calendar(Market.TW)
     sessions = cal.sessions_in_range(cal.session_offset(day, -19), day)
-    return flow_summary(flows.reindex(sessions))
+    return flows, flow_summary(flows.reindex(index=sessions, columns=FLOW_COLUMNS))
 
 
 def flow_summary(flows):

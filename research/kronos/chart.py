@@ -191,13 +191,16 @@ def replay_summary(entries):
 def build(symbols, now, *, context=True):
     from research.kronos.context import flows_for, rotation
     from research.kronos.screen import screen
+    from research.trend.fundamentals import UNIVERSE, snapshot
+    from quant_trader.config import tradable_tickers
 
     names = {}
     for profile in ("stocks", "etf"):
         names.update(load_profile(profile)[1]["news_queries"])
     dates = {market: closed_day(market, now) for market in set(map(market_of, symbols))}
     sectors = rotation(dates[Market.TW]) if context and Market.TW in dates else {}
-    entries, frames = {}, {}
+    stocks = set(tradable_tickers(UNIVERSE))
+    entries, frames, flows = {}, {}, {}
     for symbol in symbols:
         market = market_of(symbol)
         end = dates[market]
@@ -207,11 +210,14 @@ def build(symbols, now, *, context=True):
         item = dict(name=names[symbol], market=market.value, sector=sectors.get(symbol))
         item["live"] = scenario(symbol, frame, end, False)
         item["replay"] = scenario(symbol, frame, calendar(market).session_offset(end, -HORIZON), True)
-        if context and market == Market.TW and symbol != "0050.TW":
-            item["flows"] = flows_for(symbol, end)
+        item["profile"] = "stocks" if symbol in stocks else "etf"
+        if context and symbol in stocks:
+            item["quality"] = snapshot(symbol, end)
+        if context and market == Market.TW and symbol in stocks:
+            flows[symbol], item["flows"] = flows_for(symbol, end)
         entries[symbol] = item
     if context:
-        for symbol, signals in screen(frames, dates, ROOT).items():
+        for symbol, signals in screen(frames, dates, ROOT, flows).items():
             entries[symbol]["signals"] = signals
     return dict(entries=entries, samples=SAMPLES, summary=replay_summary(entries),
                 generated=pd.Timestamp.now(tz="Asia/Taipei").isoformat())
@@ -263,7 +269,8 @@ def render(payload, directory):
             live = item["live"]
             rows.append(dict(symbol=symbol, name=item["name"], market=item["market"], day=live["day"],
                              last=live["last"], momentum=live["momentum"], trend=live["trend"],
-                             liquid=live["liquid"], signals=item.get("signals"), sector=item.get("sector")))
+                             liquid=live["liquid"], signals=item.get("signals"), sector=item.get("sector"),
+                             profile=item.get("profile"), quality=item.get("quality")))
         snapshot = dict(generated=payload["generated"], rows=rows)
         tmp.write_text(json.dumps(snapshot, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         tmp.replace(directory / "forecast_screen.json")

@@ -1,5 +1,6 @@
 """以原始公布日與估值交易日建立可回溯的基本面快照。"""
 import json
+import math
 import time
 from pathlib import Path
 
@@ -72,27 +73,60 @@ def asof_signal(dates, reports, max_age):
     ).set_index("date")
 
 
-def quality(symbol, dates):
+def _quality_data(symbol, dates):
+    """篩選與儀表板共用同一批估值、申報資料和時間邊界。"""
     cfg = PARAMS["quality"]
-    if symbol.endswith(".TW"):
-        frame = pd.read_parquet(ROOT / f"{symbol}_TaiwanStockPER.parquet").sort_values("date")
+    taiwan = symbol.endswith(".TW")
+    source = "TaiwanStockPER" if taiwan else "sec"
+    frame = pd.read_parquet(ROOT / f"{symbol}_{source}.parquet")
+    if frame.empty:
+        return pd.DataFrame({"available": pd.NaT, "quality": False}, index=pd.DatetimeIndex(dates, name="date"))
+    if taiwan:
+        frame = frame.sort_values("date")
         frame["available"] = pd.to_datetime(frame.date)
         pe = frame.PER.where(frame.PER > 0)
-        cutoff = pe.shift().rolling(cfg["pe_history"], min_periods=cfg["pe_min"]).quantile(cfg["pe_quantile"])
-        frame["quality"] = (pe <= cutoff) & (frame.PBR > 0)
-        fields = frame[["available", "quality"]]
+        frame["cutoff"] = pe.shift().rolling(cfg["pe_history"], min_periods=cfg["pe_min"]).quantile(cfg["pe_quantile"])
+        frame["quality"] = (pe <= frame.cutoff) & (frame.PBR > 0)
+        fields = frame[["available", "quality", "PER", "PBR", "cutoff"]]
         age = cfg["pe_max_age"]
     else:
-        frame = pd.read_parquet(ROOT / f"{symbol}_sec.parquet")
         # 若同日送出多份或後續修訂舊報表，不讓舊財季取代較新的資料。
         periods = pd.to_datetime(frame.end)
         frame = frame[periods == periods.cummax()].copy()
         frame["available"] = pd.to_datetime(frame.filed)
-        profit = frame.net_income_quarter.fillna(frame.net_income_year)
-        frame["quality"] = frame.liability_ratio.between(0, cfg["max_liabilities"]) & (profit > 0)
-        fields = frame[["available", "quality"]]
+        frame["profit"] = frame.net_income_quarter.fillna(frame.net_income_year)
+        frame["quality"] = frame.liability_ratio.between(0, cfg["max_liabilities"]) & (frame.profit > 0)
+        fields = frame[["available", "quality", "end", "liability_ratio", "liabilities_estimated",
+                        "net_income_quarter", "profit"]]
         age = cfg["filing_max_age"]
-    return asof_signal(dates, fields, age).quality.eq(True)
+    return asof_signal(dates, fields, age)
+
+
+def quality(symbol, dates):
+    return _quality_data(symbol, dates).quality.eq(True)
+
+
+def _number(value):
+    return float(value) if pd.notna(value) and math.isfinite(value) else None
+
+
+def snapshot(symbol: str, day: pd.Timestamp) -> dict | None:
+    """截至研究快照或行情日中較早者。缺漏、過期與不符合條件分開顯示。"""
+    as_of = min(pd.Timestamp(END), pd.Timestamp(day.date()))
+    try:
+        row = _quality_data(symbol, [as_of]).iloc[0]
+    except FileNotFoundError:
+        return None
+    if pd.isna(row.available):
+        return None
+    if symbol.endswith(".TW"):
+        details = dict(pe=_number(row.PER), pbr=_number(row.PBR), cutoff=_number(row.cutoff))
+    else:
+        details = dict(liability_ratio=_number(row.liability_ratio), estimated=bool(row.liabilities_estimated),
+                       net_income=_number(row.profit), period="quarter" if pd.notna(row.net_income_quarter) else "year",
+                       end=str(pd.Timestamp(row.end).date()))
+    passed = bool(row.quality) if None not in details.values() else None
+    return dict(as_of=str(as_of.date()), available=str(row.available.date()), passed=passed, **details)
 
 
 def main():

@@ -9,8 +9,8 @@ from quant_trader.backtest.dataset import build_market_data
 from quant_trader.config import load_profile, tradable_tickers
 from quant_trader.models import Market, Regime
 from quant_trader.strategy.scan import scan_market
-from research.kronos import chart
-from research.kronos.screen import _macro_dates, explain, screen
+from research.kronos import chart, context
+from research.kronos.screen import _environment, _macro_dates, explain, screen
 
 
 def sample():
@@ -74,3 +74,58 @@ def test_export_never_includes_replay_or_model_values(tmp_path):
     snapshot = json.loads((tmp_path / "forecast_screen.json").read_text())
     assert snapshot["rows"][0]["signals"] is None
     assert "999" not in json.dumps(snapshot)
+
+
+def test_tw_close_does_not_fill_next_us_macro_cache(monkeypatch, tmp_path):
+    _, universe, bars, _, _ = sample()
+    earlier, day = bars["SPY"].index[-2:]
+    requests = []
+
+    def quotes(tickers, start, end, folder):
+        assert folder == tmp_path / str(end) / "macro"
+        requests.append((tickers, end))
+        return {t: bars["SPY"].loc[:pd.Timestamp(end)] for t in tickers}
+
+    monkeypatch.setattr("research.kronos.screen.fetch_many", quotes)
+    monkeypatch.setattr("research.kronos.screen.fetch_fred",
+                        lambda name, start, end: bars["SPY"].close.loc[:pd.Timestamp(end)])
+    days = {Market.TW: day, Market.US: earlier}
+    _, tw, first = _environment(universe, days, tmp_path)
+    assert tw.index[-1] == day
+    assert all(s.index[-1] == earlier for s in first.values())
+    assert not (tmp_path / str(day.date()) / "macro" / "DGS2.parquet").exists()
+    days[Market.US] = day
+    _, _, second = _environment(universe, days, tmp_path)
+    assert all(s.index[-1] == day for s in second.values())
+    assert requests[1] == (["^VIX", "TWD=X"], earlier.date())
+
+
+def test_delayed_flows_still_inform_strategy_without_caching(monkeypatch, tmp_path):
+    _, _, bars, macro, flows = sample()
+    day = bars["SPY"].index[-1]
+    previous = flows["2330.TW"].iloc[:-1].assign(dealer_net=1.)
+    monkeypatch.setattr(context, "ROOT", tmp_path)
+    monkeypatch.setattr(context, "fetch_institutional_flows", lambda *_: previous)
+    raw, summary = context.flows_for("2330.TW", day)
+    assert summary is None and not list(tmp_path.rglob("*.parquet"))
+    monkeypatch.setattr("research.kronos.screen._environment", lambda *_: ("^TWII", bars["^TWII"], macro))
+    result = screen(bars, {m: day for m in Market}, tmp_path, {"2330.TW": raw})
+    assert result["2330.TW"]["chip"] == 1
+    assert result["2330.TW"]["chip_day"] == str(previous.index[-1].date())
+    assert result["2382.TW"]["chip"] is None
+
+
+@pytest.mark.parametrize("defect", ["missing", "short", "no_volume"])
+def test_price_gaps_stop_only_the_incomplete_group(monkeypatch, tmp_path, defect):
+    _, _, bars, macro, _ = sample()
+    day = bars["SPY"].index[-1]
+    monkeypatch.setattr("research.kronos.screen._environment", lambda *_: ("^TWII", bars["^TWII"], macro))
+    if defect == "missing":
+        bars["2330.TW"] = bars["2330.TW"].iloc[:-1]
+    elif defect == "short":
+        bars["2330.TW"] = bars["2330.TW"].tail(40)
+    else:
+        bars["2330.TW"].at[day, "volume"] = 0
+    result = screen(bars, {m: day for m in Market}, tmp_path)
+    assert "2330.TW" not in result and "2317.TW" not in result
+    assert "NVDA" in result

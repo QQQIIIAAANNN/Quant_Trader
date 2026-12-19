@@ -156,7 +156,14 @@ function draw(){
   '同期間每批預測不重疊。模型無效輸出已排除，校準期 '+fails('fit')+' 筆，驗證期 '+fails('holdout')+' 筆。模型與基準使用相同的有效樣本。歷史波動區間以最近 20 日對數報酬估算。';
 }
 $('stamp').textContent='Kronos-base　／　更新於 '+data.generated;
-for(const k of Object.keys(state))$(k).querySelectorAll('button').forEach(b=>b.onclick=()=>{state[k]=k==='horizon'?+b.value:b.value;draw()});
+for(const k of Object.keys(state))$(k).querySelectorAll('button').forEach(b=>b.onclick=()=>{state[k]=k==='horizon'?+b.value:b.value;draw();
+ if(window!==parent)parent.postMessage({market:state.market,horizon:state.horizon},'*');});
+window.addEventListener('message',e=>{
+ if(e.source!==parent||parent===window||!['TW','US'].includes(e.data?.market))return;
+ state.market=e.data.market;
+ if([5,20,60].includes(e.data.horizon))state.horizon=e.data.horizon;
+ draw();
+});
 draw();
 </script>
 </html>

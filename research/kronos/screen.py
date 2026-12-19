@@ -20,17 +20,19 @@ LABELS = {"macd": "MACD", "trend": "均線趨勢", "pullback": "拉回", "breako
 
 
 def _environment(universe, days, root):
-    end = max(days.values())
-    start = date(end.year - 2, 1, 1)
-    folder = root / str(end.date()) / "macro"
+    # 台股收盤、美股尚未收盤時，不能預先建立美股當日的收盤快取。
+    tw_end, us_end = days[Market.TW].date(), days[Market.US].date()
     tw = universe["market_index"]["tw"]
     params = universe["macro"]
-    quotes = fetch_many([tw, params["vix"], params["usdtwd"]], start, end.date(), folder)
+    index = fetch_many([tw], date(tw_end.year - 2, 1, 1), tw_end, root / str(tw_end) / "macro")[tw]
+    start = date(us_end.year - 2, 1, 1)
+    folder = root / str(us_end) / "macro"
+    quotes = fetch_many([params["vix"], params["usdtwd"]], start, us_end, folder)
     rate = params["fred"]["us2y"]
-    us2y = cached(rate, lambda: fetch_fred(rate, start, end.date()).to_frame(), folder)
+    us2y = cached(rate, lambda: fetch_fred(rate, start, us_end).to_frame(), folder)
     macro = {key: quotes[params[key]].close for key in ("vix", "usdtwd")}
     macro["us2y"] = us2y.iloc[:, 0].dropna()
-    return tw, quotes[tw], macro
+    return tw, index, macro
 
 
 def _macro_dates(market, day, macro):
@@ -99,7 +101,32 @@ def explain(data, day, settings, universe, profile, flows):
     return rows
 
 
-def screen(frames, days, root):
+def _complete(bars, day, market, settings, universe):
+    """確認兩地指數、產業鏈及同組股票均有足夠的已收盤行情。"""
+    us, tw = (bars[universe["market_index"][key]] for key in ("us", "tw"))
+    cutoff = day - pd.Timedelta(days=int(market is Market.TW))
+    us_days = us.index[us.index <= cutoff]
+    if min(len(us_days), len(tw.loc[:day])) < settings["regime"]["ma_long"]:
+        return False
+    tech = settings["technical"]
+    history = max(settings["scoring"]["rs_window"] + 1, tech["atr_window"])
+    if "trend" in tech["filters"] + tech["setups"]:
+        history = max(history, tech["ma_long"] + tech["ma_slope_window"])
+    chain = settings["supply_chain"]
+    for ticker in tradable_tickers(universe):
+        if market_of(ticker) is market:
+            last, count = day, history
+        elif market_of(ticker) is Market.US and chain["min_strength"] is not None:
+            last, count = us_days[-1], max(chain["leader_ma"], chain["leader_return_window"] + 1)
+        else:
+            continue
+        frame = bars[ticker].loc[:last]
+        if last not in frame.index or not frame.at[last, "volume"] > 0 or (frame.volume > 0).sum() < count:
+            return False
+    return True
+
+
+def screen(frames, days, root, flows=None):
     """只在完整市場橫斷面上計算，避免部分標的下載讓排名失真。"""
     if not all(m in days for m in Market) or "SPY" not in frames:
         return {}
@@ -114,6 +141,8 @@ def screen(frames, days, root):
     if any(days[m] not in bars[s].index for m, s in [(Market.US, "SPY"), (Market.TW, tw)]):
         log.warning("缺少同期指數，略過策略判讀")
         return {}
+    flows = {t: f for t, f in (flows or {}).items() if f is not None and
+             {"foreign_net", "trust_net"}.issubset(f.columns)}
     out = {}
     for profile in ("stocks", "etf"):
         settings, universe = load_profile(profile)
@@ -121,14 +150,11 @@ def screen(frames, days, root):
         if settings["sentiment"]["enabled"] or not set(tickers).issubset(bars):
             log.warning("%s 需完整價格與訊號，略過策略判讀", profile)
             continue
-        flows = {}
-        if settings["chips"]["enabled"]:
-            for t in tickers:
-                path = root / str(days[Market.TW].date()) / f"chips_{t}.parquet"
-                if market_of(t) is Market.TW and path.is_file():
-                    flows[t] = pd.read_parquet(path)
         for market, day in days.items():
             if settings["backtest"]["benchmarks"][market.value] not in bars:
+                continue
+            if not _complete(bars, day, market, settings, universe):
+                log.warning("%s %s 缺少收盤或指標所需行情，略過策略判讀", market.value, profile)
                 continue
             try:
                 macro_dates = _macro_dates(market, day, macro)
