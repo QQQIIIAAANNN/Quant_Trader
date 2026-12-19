@@ -190,17 +190,19 @@ def replay_summary(entries):
 
 def build(symbols, now, *, context=True):
     from research.kronos.context import flows_for, rotation
+    from research.kronos.screen import screen
 
     names = {}
     for profile in ("stocks", "etf"):
         names.update(load_profile(profile)[1]["news_queries"])
     dates = {market: closed_day(market, now) for market in set(map(market_of, symbols))}
     sectors = rotation(dates[Market.TW]) if context and Market.TW in dates else {}
-    entries = {}
+    entries, frames = {}, {}
     for symbol in symbols:
         market = market_of(symbol)
         end = dates[market]
         frame = load_quotes(symbol, end)
+        frames[symbol] = frame
         print(symbol, end.date(), flush=True)
         item = dict(name=names[symbol], market=market.value, sector=sectors.get(symbol))
         item["live"] = scenario(symbol, frame, end, False)
@@ -208,6 +210,9 @@ def build(symbols, now, *, context=True):
         if context and market == Market.TW and symbol != "0050.TW":
             item["flows"] = flows_for(symbol, end)
         entries[symbol] = item
+    if context:
+        for symbol, signals in screen(frames, dates, ROOT).items():
+            entries[symbol]["signals"] = signals
     return dict(entries=entries, samples=SAMPLES, summary=replay_summary(entries),
                 generated=pd.Timestamp.now(tz="Asia/Taipei").isoformat())
 
@@ -238,8 +243,9 @@ def save_records(payload, root, directory):
 
 def render(payload, directory):
     template = Path(__file__).with_name("chart.html").read_text(encoding="utf-8")
-    if (directory / "accuracy.html").is_file():
-        template = template.replace("<!--accuracy-->", '<a href="accuracy.html">預測驗證 ↗</a>')
+    links = [("dashboard.html", "量化總覽"), ("accuracy.html", "預測驗證"), ("monitor.html", "市場觀察")]
+    nav = [f'<a href="{page}">{title} ↗</a>' for page, title in links if (directory / page).is_file()]
+    template = template.replace("<!--accuracy-->", " ".join(nav))
     scores = directory / "validation" / "scores.csv"
     if scores.exists() and scores.stat().st_size > 1:
         table = pd.read_csv(scores)
@@ -251,6 +257,16 @@ def render(payload, directory):
     tmp = page.with_suffix(".tmp")
     tmp.write_text(template.replace("__DATA__", data), encoding="utf-8")
     tmp.replace(page)
+    if "entries" in payload:
+        rows = []
+        for symbol, item in payload["entries"].items():
+            live = item["live"]
+            rows.append(dict(symbol=symbol, name=item["name"], market=item["market"], day=live["day"],
+                             last=live["last"], momentum=live["momentum"], trend=live["trend"],
+                             liquid=live["liquid"], signals=item.get("signals"), sector=item.get("sector")))
+        snapshot = dict(generated=payload["generated"], rows=rows)
+        tmp.write_text(json.dumps(snapshot, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        tmp.replace(directory / "forecast_screen.json")
     return page
 
 
@@ -267,6 +283,11 @@ def main():
     save_records(data, ROOT / "published", directory)
     print(refresh(directory, link_to_chart=True))
     print(render(data, directory))
+    if (directory / "dashboard.html").exists() and all(
+        (directory / f"{profile}_oos_compare.csv").is_file() for profile in ("etf", "stocks")
+    ):
+        from quant_trader.backtest.dashboard import write_dashboard
+        print(write_dashboard(directory))
 
 
 if __name__ == "__main__":

@@ -38,6 +38,16 @@ section{padding:18px 20px}
 #change{font-size:15px;font-weight:600}
 .up{color:var(--up)}.down{color:var(--down)}
 #currency{color:var(--muted);font-size:12px}
+#diagnosis{margin-top:15px;border:1px solid #e8dbc6;background:#fffbf3;border-radius:10px;overflow:hidden}
+#diagnosis[data-state=pass]{background:#effaf7;border-color:#b8e1d7}
+#diagnosis[data-state=partial]{background:#f6f8fa;border-color:var(--line)}
+#diagnosis>.row{padding:11px 14px}
+#diagnosis h3{color:#82551c}#diagnosis[data-state=pass] h3{color:#006257}
+#rationale{font-size:13px;color:#435969;margin-top:2px}
+#why{color:#36586d;font-size:13px;padding:5px 10px}
+#checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;background:white;padding:14px}
+#checks small{display:block;font-size:12px}#checks b{display:block;padding:2px 0}
+#scope{font-size:12px;background:white;padding:0 14px 12px}
 #metrics{display:grid;grid-template-columns:1fr 1fr 1.42fr 1fr;background:#f6f7fc;border-radius:10px;margin:16px 0;padding:14px 0}
 #metrics>div{padding:0 16px;border-right:1px solid #dfE3f0}
 #metrics>div:last-child{border:none}
@@ -108,6 +118,11 @@ QUANT TRADER <span>KRONOS-BASE</span></div><div class="group"><div class="mutedD
 </div>
 <label>預測期　<select id="horizon"><option value="5">5 個交易日</option><option value="20" selected>20 個交易日</option><option value="60">60 個交易日</option></select></label>
 </div>
+<div id="diagnosis" hidden>
+<div class="row"><div><h3 id="verdict"></h3><p id="rationale"></p></div>
+<button id="why" aria-controls="basis" aria-expanded="false">展開量化依據 ＋</button></div>
+<div id="basis" hidden><div id="checks"></div><p id="scope"></p></div>
+</div>
 <div id="metrics"></div><p id="evidence" hidden></p>
 <div id="tools" class="row">
 <nav id="frame" aria-label="K 線週期"><button value="D">日 K</button><button value="W">週 K</button><button value="M">月 K</button></nav>
@@ -154,6 +169,10 @@ function add(parent,tag,text,cls=''){
 function active(id,key){
  for(const b of $(id).children)b.setAttribute('aria-pressed',String(b.value===key));
 }
+window.addEventListener('message',e=>{
+ if(e.source!==parent||parent===window||!keys.includes(e.data?.ticker))return;
+ mode='live';selectSymbol(e.data.ticker);
+});
 function selectSymbol(s){
  symbol=s;reveal=false;render();
 }
@@ -220,6 +239,50 @@ function facts(){
  });
  add(f,'small','正數為淨買超，連續天數最多回看 20 個交易日。');
 }
+$('why').onclick=()=>{
+ const open=$('basis').hidden;
+ $('basis').hidden=!open;
+ $('why').setAttribute('aria-expanded',String(open));
+ $('why').textContent=open?'收合量化依據 −':'展開量化依據 ＋';
+};
+function diagnosis(item){
+ const s=item.signals;
+ $('checks').replaceChildren();
+ for(const id of ['scope','verdict','rationale'])$(id).textContent='';
+ $('diagnosis').hidden=mode==='replay';
+ if(mode==='replay')return;
+ $('why').hidden=!s;
+ $('basis').hidden=!s||$('why').getAttribute('aria-expanded')!=='true';
+ $('diagnosis').dataset.state=!s?'partial':s.candidate?'pass':'wait';
+ if(!s){
+  $('verdict').textContent='量化判讀　尚無完整策略資料';
+  $('rationale').textContent='量價研究條件'+(series().trend?'符合':'未符合')+'，未核對完整的市場、股票池及策略條件。';
+  return;
+ }
+ const etf=s.profile==='etf',blocked=s.regime==='RISK_OFF';
+ const status=blocked?'避險期間不開新倉':s.candidate?'符合候選條件 · 同組第 '+s.candidate+' 名':'未達候選條件';
+ $('verdict').textContent=(etf?'ETF':'個股')+'策略　'+status;
+ const reasons=s.reasons.filter(v=>v!=='總經限制開倉');
+ $('rationale').textContent=[...reasons,...(s.setup?['已觸發'+s.setup]:[]),
+   s.rs_rank&&s.rs_count>1?s.rs_window+' 日強度第 '+s.rs_rank+' / '+s.rs_count+' 名':'',
+   s.atr_pct==null?'':'ATR 占收盤 '+fmt(100*s.atr_pct)+'%'].filter(Boolean).join('　·　');
+ function field(label,value,detail){
+  const el=add($('checks'),'div','');add(el,'small',label);add(el,'b',value);add(el,'small',detail);
+ }
+ const state={RISK_ON:'風險偏好',NEUTRAL:'中性',RISK_OFF:'避險'};
+ field('總經環境',state[s.regime]+' · 曝險上限 '+Math.round(100*s.cap)+'%',
+   '美債 '+s.macro_dates.us2y+'　VIX '+s.macro_dates.vix+'　匯率 '+s.macro_dates.usdtwd);
+ if(!etf){
+  field('產業鏈強度',signed(s.chain)+'　'+s.chains.join('、'),s.chain_gate==null?'僅用於候選排序':'須高於 '+s.chain_gate+'，採先前已收盤的美股資料');
+ }
+ const names={macd:'MACD',pullback:'拉回',breakout:'放量突破',trend:'均線趨勢'};
+ field('技術條件',Object.entries(s.technical).map(([k,v])=>(names[k]||k)+(v?' ✓':' ×')).join('　'),
+  (s.rsi==null?'':'RSI '+fmt(s.rsi)+'　')+(etf?'趨勢型態進場':'MACD 通過且拉回或突破'));
+ if(!etf&&item.market==='TW'){
+  field('法人籌碼加分',s.chip==null?'資料不足':signed(s.chip),s.chip_day?'使用至 '+s.chip_day+' 的外資與投信，落後一個交易日。':'策略以 0 分處理。');
+ }
+ $('scope').textContent='按空手帳戶篩選，未套用實際持倉與可用資金。下方 Kronos 模型、研究用動能條件與市場新聞均未參與這項判斷。';
+}
 function useHV(){return $('method').value==='hv'}
 function legend(){
  $('legend').replaceChildren();
@@ -238,8 +301,9 @@ function render(){
  $('asof').textContent=(past?'回放截止 ':'行情截至 ')+d.day+'　／　預測至 '+p.end+'　／　'+(past?'事後重建':'盤後快照');
  $('quote').textContent=fmt(d.last);$('currency').textContent=item.market==='TW'?'TWD':'USD';
  $('change').textContent=pct(d.change);$('change').className=color(d.change);
+ diagnosis(item);
  $('metrics').replaceChildren();
- for(const [k,v] of [['期末收盤中位數',fmt(p.close)],['中位報酬',pct(p.close/d.last-1)],
+ for(const [k,v] of [['Kronos 期末中位數',fmt(p.close)],['中位報酬',pct(p.close/d.last-1)],
                      useHV()?['波動參考區間',fmt(p.hv_low)+' – '+fmt(p.hv_high)]:['期末收盤 P10–P90',fmt(p.p10)+' – '+fmt(p.p90)],['期末上漲路徑',p.up+' / '+payload.samples]]){
   const el=add($('metrics'),'div','');add(el,'small',k);add(el,'b',v);
  }
