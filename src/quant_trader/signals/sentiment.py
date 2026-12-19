@@ -4,7 +4,7 @@
 """
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from itertools import groupby
 from pathlib import Path
 from typing import Literal
@@ -19,7 +19,7 @@ from quant_trader.models import SESSION_CLOSE, NewsItem
 log = logging.getLogger(__name__)
 
 EventType = Literal["earnings", "guidance", "order", "product", "lawsuit", "capital", "macro", "other"]
-SCORE_COLUMNS = ["ticker", "published_at", "trade_date", "sentiment", "event_type", "title", "url"]
+SCORE_COLUMNS = ["ticker", "published_at", "scored_at", "trade_date", "sentiment", "event_type", "title", "url"]
 
 SYSTEM_PROMPT = """You rate how each news headline affects the stock price of the named company or ETF over the next 1-4 weeks.
 sentiment: a number from -1 (clearly negative) to 1 (clearly positive). Use 0 when the headline is neutral, unrelated to this stock, or old news.
@@ -48,9 +48,15 @@ def score_news(
     client: anthropic.Anthropic | None = None,
 ) -> pd.DataFrame:
     """只替尚未打過分的新聞（以 ticker + 網址判斷）打分，存進 output_dir/<今天>.csv 並回傳新增的分數。"""
-    scored = load_scores(output_dir)
+    scored = _read_scores(output_dir)
     done = set(zip(scored["ticker"], scored["url"]))
-    pending = sorted((i for i in items if (i.ticker, i.url) not in done), key=lambda i: i.ticker)
+    pending = []
+    for item in items:
+        key = (item.ticker, item.url)
+        if key not in done:
+            pending.append(item)
+            done.add(key)
+    pending.sort(key=lambda i: i.ticker)
     if not pending:
         return pd.DataFrame(columns=SCORE_COLUMNS)
 
@@ -83,15 +89,19 @@ def _score_batch(client: anthropic.Anthropic, model: str, name: str, batch: list
         return []
 
     rows = []
+    scored_at = datetime.now(timezone.utc)
+    seen = set()
     for score in response.parsed_output.scores:
-        if not 0 <= score.index < len(batch):
+        if score.index in seen or not 0 <= score.index < len(batch):
             continue
+        seen.add(score.index)
         item = batch[score.index]
         rows.append(
             {
                 "ticker": item.ticker,
                 "published_at": item.published_at.isoformat(),
-                "trade_date": trade_date(item).isoformat(),
+                "scored_at": scored_at.isoformat(),
+                "trade_date": trade_date(item, scored_at).isoformat(),
                 "sentiment": max(-1.0, min(1.0, score.sentiment)),
                 "event_type": score.event_type,
                 "title": item.title,
@@ -101,13 +111,13 @@ def _score_batch(client: anthropic.Anthropic, model: str, name: str, batch: list
     return rows
 
 
-def trade_date(item: NewsItem) -> date:
-    """新聞最早能影響哪一天的收盤決策：該市場收盤後才發布的，歸到下一天。
+def trade_date(item: NewsItem, scored_at: datetime | None = None) -> date:
+    """新聞最早能影響哪一天的收盤決策：該市場收盤後才發布或完成評分的，歸到下一天。
 
     遇到週末或假日，對齊日曆時會再順延到下一個交易日。
     """
     zone, close = SESSION_CLOSE[market_of(item.ticker)]
-    local = item.published_at.astimezone(zone)
+    local = max(item.published_at, scored_at or item.published_at).astimezone(zone)
     return local.date() + timedelta(days=1) if local.time() >= close else local.date()
 
 
@@ -123,7 +133,15 @@ def _append_scores(scores: pd.DataFrame, output_dir: Path) -> None:
 
 
 def load_scores(output_dir: Path) -> pd.DataFrame:
-    """回測專用：只讀存檔，不呼叫 LLM。"""
+    """回測只採有評分時間的新聞。舊檔仍用來避免重複付費。"""
+    scores = _read_scores(output_dir)
+    valid = scores.reindex(columns=SCORE_COLUMNS).dropna(subset=["scored_at"])
+    if len(valid) != len(scores):
+        log.warning("排除 %d 則沒有評分時間的舊新聞", len(scores) - len(valid))
+    return valid
+
+
+def _read_scores(output_dir: Path) -> pd.DataFrame:
     frames = [pd.read_csv(path) for path in sorted(output_dir.glob("*.csv"))] if output_dir.exists() else []
     frames = [f for f in frames if not f.empty]
     if not frames:
@@ -150,13 +168,14 @@ def daily_sentiment(scores: pd.DataFrame, calendar: pd.DatetimeIndex, params: di
     result = {}
     for ticker, news in frame.groupby("ticker"):
         daily = news.groupby("day").agg(total=("sentiment", "sum"), count=("sentiment", "size"), bad=("bad", "any"))
+        daily["bad"] = daily["bad"].astype(int)
         daily = daily.reindex(calendar, fill_value=0)
         total = daily["total"].rolling(window, min_periods=1).sum()
         count = daily["count"].rolling(window, min_periods=1).sum()
         result[ticker] = pd.DataFrame(
             {
                 "score": (total / count.where(count > 0)).fillna(0.0),
-                "veto": daily["bad"].astype(int).rolling(window, min_periods=1).max().astype(bool),
+                "veto": daily["bad"].rolling(window, min_periods=1).max().astype(bool),
             }
         )
     return result

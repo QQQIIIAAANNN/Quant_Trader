@@ -53,7 +53,10 @@ def repair_invalid_prices(ohlcv: pd.DataFrame) -> pd.DataFrame:
 
 
 def clean_ohlcv(ohlcv: pd.DataFrame) -> pd.DataFrame:
-    return repair_split_gaps(repair_invalid_prices(ohlcv))
+    frame = repair_split_gaps(repair_invalid_prices(ohlcv))
+    # 高低價可用收盤修補，但同一天的收盤不能充當開盤成交價。
+    frame["open"] = frame.open.where(ohlcv.open > 0)
+    return frame
 
 
 def repair_split_gaps(ohlcv: pd.DataFrame) -> pd.DataFrame:

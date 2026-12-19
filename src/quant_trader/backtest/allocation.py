@@ -15,14 +15,16 @@ def passive_curve(bars: pd.DataFrame, market: Market, capital: float, weight: fl
     """首日收盤起算，下一交易日開盤建倉，之後每年首個開盤再平衡。"""
     if not 0 <= weight <= 1 or capital <= 0 or len(bars) < 2:
         raise ValueError("需正本金、0～1 權重及至少兩個交易日")
-    prices = bars[["open", "close"]]
-    if not np.isfinite(prices).all().all() or (prices <= 0).any().any():
+    prices = bars[["open", "close"]].copy()
+    if not np.isfinite(prices.close).all() or (prices.close <= 0).any():
         raise ValueError("基準行情有缺漏或價格無效")
+    if "volume" in bars:
+        prices["open"] = prices.open.where(bars.volume > 0)
     cash, shares = capital, 0
     values = [capital]
     last_year = None
     for day, price, close in prices.iloc[1:].itertuples(name=None):
-        if day.year != last_year:
+        if day.year != last_year and 0 < price < math.inf:
             last_year = day.year
             units = math.floor((cash + shares * price) * weight / price) - shares
             side = Side.BUY if units > 0 else Side.SELL

@@ -1,7 +1,15 @@
 # ETF 回測：只覆寫與個股不同的參數，其餘沿用 settings.yaml
 # 參數由 20 年樣本內分階段掃描選出（config/sweep_etf_structure.yaml、sweep_etf_trend.yaml、sweep_etf_exits.yaml，見 docs/backtest_etf.md）
 
+# 台股只有 0050，美股兩檔同一條鏈，不用籌碼或產業鏈分數排序。
+chips:
+  enabled: false
+
+scoring:
+  weights: { relative_strength: 0.6363636364, chain: 0.0, chips: 0.0, sentiment: 0.3636363636 }
+
 technical:
+  filters: []    # trend 已是唯一進場型態
   setups: [trend]
   ma_short: 50
   ma_long: 200

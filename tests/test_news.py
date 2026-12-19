@@ -98,3 +98,18 @@ def test_save_news_merges_same_day(tmp_path):
     save_news([news("2330.TW", 9, "u1")], tmp_path, day)
     save_news([news("SPY", 9, "u2")], tmp_path, day)
     assert {n.ticker for n in load_news(tmp_path)} == {"2330.TW", "SPY"}
+
+
+def test_scoring_time_deduplication_and_old_archives(tmp_path):
+    from quant_trader.signals.sentiment import load_scores
+
+    item = news("2330.TW", 9, "unique")
+    assert trade_date(item, datetime(2026, 12, 9, 13, 30, tzinfo=TAIPEI)) == date(2026, 12, 10)
+    client = SimpleNamespace(beta=SimpleNamespace(messages=FakeMessages()))
+    scored = score_news([item, item], tmp_path, PARAMS, {}, client)
+    assert len(scored) == len(load_scores(tmp_path)) == 1
+    assert scored.scored_at.notna().all()
+    scored.drop(columns="scored_at").to_csv(next(tmp_path.glob("*.csv")), index=False)
+    assert load_scores(tmp_path).empty
+    assert score_news([item], tmp_path, PARAMS, {}, client).empty
+    assert len(client.beta.messages.calls) == 1

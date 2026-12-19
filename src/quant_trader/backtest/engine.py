@@ -141,10 +141,19 @@ def step_day(account: Account, data: MarketData, day: pd.Timestamp, settings: di
     return account.fills[filled_before:]
 
 
+def _opening_price(bars: pd.DataFrame, day: pd.Timestamp) -> float | None:
+    """成交量只判定當日是否有成交，不能用它排序或設定開盤下單量。"""
+    price = bars.at[day, "open"]
+    volume = bars.at[day, "volume"]
+    if not (0 < price < math.inf and 0 < volume < math.inf):
+        return None
+    return float(price)
+
+
 def _execute_exits(account: Account, data: MarketData, day: pd.Timestamp, settings: dict) -> None:
     for ticker, reason in list(account.pending_exits.items()):
-        price = data.bars[ticker].at[day, "open"]
-        if pd.isna(price):
+        price = _opening_price(data.bars[ticker], day)
+        if price is None:
             continue
         position = account.positions.pop(ticker)
         cost = trade_cost(account.market, Side.SELL, price, position.shares, _cost_params(account, settings), is_etf(ticker))
@@ -168,22 +177,32 @@ def _execute_exits(account: Account, data: MarketData, day: pd.Timestamp, settin
 
 
 def _execute_entries(account: Account, data: MarketData, day: pd.Timestamp, settings: dict) -> None:
+    if not account.pending_entries:
+        return
+    # 停牌時前一晚排定的賣單未必成交，依實際剩餘持倉再檢查一次。
+    counts = Counter(p.chain for p in account.positions.values())
     for planned in account.pending_entries:
         candidate = planned.candidate
-        price = data.bars[candidate.ticker].at[day, "open"]
-        if pd.isna(price) or candidate.ticker in account.positions:
+        if not has_slot(len(account.positions), counts, candidate.chain, settings["risk"]):
+            continue
+        price = _opening_price(data.bars[candidate.ticker], day)
+        if price is None or candidate.ticker in account.positions:
             continue
         equity = account.equity()
         stop = initial_stop(price, candidate.atr, settings["risk"])
         room = exposure_cap(planned.regime, settings["regime"]) * equity - account.invested()
         affordable = math.floor(max(0.0, min(account.cash, room)) / (price * (1 + COST_BUFFER)))
         shares = min(position_size(equity, price, stop, settings["risk"]), affordable)
+        while shares > 0:
+            cost = trade_cost(account.market, Side.BUY, price, shares, _cost_params(account, settings))
+            excess = price * shares + cost - min(account.cash, room)
+            if excess <= 0:
+                break
+            shares -= math.ceil(excess / price)
         if shares <= 0:
             continue
-        cost = trade_cost(
-            account.market, Side.BUY, price, shares, _cost_params(account, settings), is_etf(candidate.ticker)
-        )
         account.cash -= price * shares + cost
+        counts[candidate.chain] += 1
         account.fills.append(Fill(day.date(), candidate.ticker, Side.BUY, shares, float(price), cost, candidate.setup.value))
         account.positions[candidate.ticker] = Position(
             ticker=candidate.ticker,
@@ -207,8 +226,6 @@ def _review_positions(
     """收盤後：更新市值與持有天數 → 判斷出場 → 未出場者上調停損。"""
     exits = {}
     for ticker, position in account.positions.items():
-        if ticker in account.pending_exits:
-            continue
         bars = data.bars[ticker]
         row = bars.loc[day]
         if pd.isna(row["close"]):
@@ -216,6 +233,8 @@ def _review_positions(
         position.last_price = float(row["close"])
         position.last_price_day = day.date()
         position.holding_days += 1
+        if ticker in account.pending_exits:  # 缺開盤可依收盤估值，保留原賣單
+            continue
         reason = exit_reason(position, bars.loc[:day].tail(risk["trend_break_days"] or 1), risk)
         if reason:
             exits[ticker] = reason

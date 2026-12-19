@@ -118,3 +118,98 @@ def test_filters_must_all_hold(synthetic_data):
     gated = apply_overrides(settings, {"technical.filters": ["trend", "macd"]})
     assert simulate(data, gated, start, end, 100_000).trades
     assert not simulate(replace(data, bars=no_momentum), gated, start, end, 100_000).trades
+
+
+def _order(ticker, market):
+    from quant_trader.models import Candidate, PlannedEntry, Setup
+
+    return PlannedEntry(Candidate(ticker, market, Setup.TREND, 1, .1, "index"), Regime.RISK_ON)
+
+
+@pytest.mark.parametrize("limit", ["max_positions", "max_per_chain"])
+def test_suspended_exit_does_not_free_a_slot(synthetic_data, limit):
+    from quant_trader.backtest.engine import Account, step_day
+
+    dataset, settings = synthetic_data
+    data = dataset[Market.US]
+    settings["risk"][limit] = 1
+    first, blocked, resumed = data.calendar[230:233]
+    account = Account(Market.US, 10_000, pending_entries=[_order("SPY", Market.US)])
+    settings["risk"]["max_position_pct"] = .25
+    step_day(account, data, first, settings)
+    account.pending_exits["SPY"] = ExitReason.TRAILING_STOP
+    account.pending_entries = [_order("QQQ", Market.US)]
+    data.bars["SPY"].at[blocked, "volume"] = 0
+    assert not step_day(account, data, blocked, settings)
+    assert list(account.positions) == list(account.pending_exits) == ["SPY"]
+    assert step_day(account, data, resumed, settings)[0].ticker == "SPY"
+    assert "SPY" not in account.positions
+
+
+def test_small_order_respects_minimum_commission(synthetic_data):
+    from quant_trader.backtest.engine import Account, step_day
+
+    dataset, settings = synthetic_data
+    data = dataset[Market.TW]
+    day = data.calendar[220]
+    data.bars["0050.TW"].at[day, "open"] = 100.
+    for cash, expected in [(105., 0), (205., 1)]:
+        account = Account(Market.TW, cash, pending_entries=[_order("0050.TW", Market.TW)])
+        step_day(account, data, day, settings)
+        assert sum(f.shares for f in account.fills) == expected
+        assert account.cash >= 0
+
+
+def test_missing_open_is_not_replaced_by_future_close(synthetic_raw, etf_profile):
+    from quant_trader.backtest.allocation import passive_curve
+    from quant_trader.data.market import clean_ohlcv
+
+    raw = synthetic_raw.bars["SPY"].head(4).copy()
+    raw.iloc[1, 0] = 0.
+    raw.at[raw.index[2], "volume"] = 0.
+    bars = clean_ohlcv(raw)
+    assert pd.isna(bars.open.iloc[1])
+    curve = passive_curve(bars, Market.US, 10000, 1, etf_profile[0]["costs"]["us"])
+    assert (curve.iloc[:3] == 10000).all()
+    assert curve.iloc[3] != 10000
+
+
+def test_risk_off_and_suspensions_prevent_scans(synthetic_data):
+    from quant_trader.strategy.scan import scan_market
+
+    dataset, settings = synthetic_data
+    data = dataset[Market.TW]
+    day = next(d for d in data.calendar if not scan_market(data, d, settings, 10000).empty)
+    data.regime.at[day] = Regime.RISK_OFF
+    assert scan_market(data, day, settings, 10000).empty
+    data.regime.at[day] = Regime.RISK_ON
+    data.bars["0050.TW"].at[day, "volume"] = 0
+    assert scan_market(data, day, settings, 10000).empty
+
+
+def test_chip_score_needs_consecutive_market_days(synthetic_raw, etf_profile):
+    from quant_trader.backtest.dataset import build_dataset
+
+    settings, universe = etf_profile
+    settings["chips"]["enabled"] = True
+    days = synthetic_raw.bars["0050.TW"].index
+    synthetic_raw.flows["0050.TW"] = pd.DataFrame(
+        {"foreign_net": 1., "trust_net": 1.}, index=days.delete(6)
+    )
+    chips = build_dataset(synthetic_raw, settings, universe)[Market.TW].chips["0050.TW"]
+    assert chips.iloc[6] == chips.iloc[12] == 1
+    assert (chips.iloc[7:12] == 0).all()
+
+
+def test_zero_volume_cannot_compress_atr(synthetic_raw, etf_profile):
+    from quant_trader.backtest.dataset import build_dataset
+
+    settings, universe = etf_profile
+    bars = synthetic_raw.bars["0050.TW"]
+    blocked = bars.index[220:230]
+    bars.loc[blocked, "volume"] = 0
+    result = build_dataset(synthetic_raw, settings, universe)[Market.TW].bars["0050.TW"]
+    assert result.loc[blocked, "atr"].isna().all()
+    synthetic_raw.bars["0050.TW"] = bars.drop(blocked)
+    reference = build_dataset(synthetic_raw, settings, universe)[Market.TW].bars["0050.TW"]
+    pd.testing.assert_series_equal(result.atr, reference.atr)

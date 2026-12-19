@@ -106,9 +106,9 @@ def build_market_data(
         primary_chain={t: next(iter(chains_of(t, universe)), None) for t in tickers},
         benchmark=bars[settings["backtest"]["benchmarks"][market.value]]["close"].reindex(calendar),
         chips={
-            t: chip_score(flows[t], settings["chips"]).reindex(calendar).fillna(0.0)
+            t: chip_score(flows[t].reindex(calendar), settings["chips"]).fillna(0.0)
             for t in tickers
-            if flows and t in flows
+            if settings["chips"]["enabled"] and flows and t in flows
         },
         sentiment=_sentiment(news_scores, tickers, calendar, settings["sentiment"]),
     )
@@ -122,7 +122,9 @@ def _sentiment(news_scores, tickers, calendar, params) -> dict[str, pd.DataFrame
 
 def _prepare_bars(ohlcv: pd.DataFrame, calendar: pd.DatetimeIndex, settings: dict) -> pd.DataFrame:
     params = settings["technical"]
-    frame = technical.add_signals(technical.add_indicators(ohlcv, params), params)
+    # 停牌期間的重複報價不能壓低 ATR，亦不算有效交易日。
+    traded = ohlcv.loc[ohlcv["volume"] > 0]
+    frame = technical.add_signals(technical.add_indicators(traded, params), params)
     frame["rs_return"] = frame["close"].pct_change(settings["scoring"]["rs_window"])
     frame = frame.reindex(calendar)
     frame[technical.SIGNAL_COLUMNS] = frame[technical.SIGNAL_COLUMNS].fillna(False).astype(bool)

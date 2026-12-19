@@ -28,6 +28,9 @@ def test_passive_cash_cost_and_annual_rebalance():
     with pytest.raises(ValueError):
         curve(1.1)
     prices.iloc[1, 0] = float("nan")
+    assert curve(1).iloc[1] == 1000  # 缺開盤延後建倉
+    assert curve(1).iloc[2] > 1000
+    prices.iloc[1, 1] = float("nan")  # 缺收盤無法估值
     with pytest.raises(ValueError):
         curve(1)
 

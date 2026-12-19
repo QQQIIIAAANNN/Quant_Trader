@@ -18,4 +18,4 @@ def chip_score(flows: pd.DataFrame, params: dict) -> pd.Series:
         + 0.5 * trust_streak
         - 0.5 * ((foreign_sum < 0) & (trust_sum <= 0))
     )
-    return score.astype(float).shift(1)
+    return score.where(foreign_sum.notna() & trust_sum.notna()).shift(1)
