@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quant Trader · 台股成交與政策事件</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f7;color:#163749;font:15px/1.6 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header div{max-width:1180px;margin:auto;padding:0 22px}
+header{background:#112c3c;color:#a5ded4;font-size:13px}
+header div,.row,nav{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+header div{padding-block:15px}
+header b{letter-spacing:2px;color:white}
+h1{font-size:26px;margin:24px 0 6px}
+h2{font-size:19px;margin:0}
+p{margin:5px 0 12px}
+small,p,details{color:#516c7c;font-size:13px}
+section,details{background:white;border:1px solid #dae4e8;padding:20px;border-radius:14px;margin:16px 0}
+summary,select,button{cursor:pointer}
+select,button{color:inherit;font:inherit;padding:6px 12px;border:1px solid #cad8df;border-radius:7px;background:#fff}
+button[aria-pressed=true]{color:white;background:#11695e;border-color:#11695e}
+nav{justify-content:flex-start;gap:6px}
+.scroll{overflow:auto;max-height:460px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}
+th,td{padding:10px;text-align:right;border-bottom:1px solid #e6ecef}
+td:first-child,th:first-child{text-align:left}
+th{background:#f3f7f9;color:#516c7c;font-weight:500;position:sticky;top:0}
+tr.hot{background:#eaf8f3}
+.good,b.hot{color:#06705c}
+.warn{color:#ae4824}
+.bar{background:linear-gradient(to right,#c8e8e4 var(--share),transparent var(--share));padding:3px 7px;display:block}
+article{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:15px 0;border-top:1px solid #dfe7eb;overflow-wrap:anywhere}
+article a{color:#123746;text-decoration:none;font-weight:650}
+article a:hover{text-decoration:underline}
+article small{display:block;margin-top:3px}
+aside{border-left:3px solid #1a8878;padding-left:10px;margin:6px 0;font-size:14px}
+#health{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}
+@media(max-width:640px){main,header div{padding-inline:12px}section,details{padding:13px}article{display:block}h1{font-size:22px}nav,select{font-size:13px}button{padding:6px 9px}}
+</style>
+<header><div><b>QUANT TRADER</b><span id="stamp"></span></div></header>
+<main>
+<h1>台股成交與政策事件</h1>
+<p>研究觀察用　／　時間均為台北時間　／　未連動模擬盤</p>
+<details id="sources"><summary id="summary"></summary><div id="health"></div></details>
+<section id="market">
+<div class="row"><h2 id="day">尚無完整行情</h2><nav><button id="sectors">產業排行</button><button id="stocks">個股前 50</button></nav></div>
+<p id="headline"></p>
+<div class="scroll"><table><thead id="columns"></thead><tbody id="rows"></tbody></table></div>
+<small>依前 50 檔成交額占比排序。綠底表示全族群過半上漲、中位數為正、有效漲跌至少九成、最大單股占比低於 50%，且榜內至少兩檔上漲並有日內價差。成交額包含買賣雙方，無法推論淨流入。</small>
+</section>
+<section>
+<div class="row"><h2 id="news"></h2>
+<nav><select id="topic" aria-label="主題"><option value="">全部主題</option></select>
+<select id="kind" aria-label="篩選"><option>重點</option><option>全部</option><option>關鍵事件</option><option>公告</option><option>報導</option><option>澄清報導</option><option>待核實</option><option>次要</option></select></nav></div>
+<p id="note"></p><div id="items"></div>
+<small>首見是本機首次擷取時間。語言模型只排列閱讀優先順序，無法查證消息。不同媒體可能報導同一事件。請點標題核對來源。</small>
+</section>
+</main>
+<script>
+const data=__DATA__, $=id=>document.getElementById(id), m=data.market;
+const time=t=>t.slice(0,16).replace('T',' '), pct=x=>x==null?'—':(x*100).toFixed(1)+'%', amount=x=>(x/1e8).toFixed(1);
+function add(parent,tag,text,cls=''){
+ const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el;
+}
+$('stamp').textContent='更新於 '+time(data.stamp);
+const failed=Object.values(data.status).filter(x=>x.startsWith('失敗')).length;
+$('summary').textContent='本次擷取狀態 · '+(failed?failed+' 項異常':'完成')+'　查看各來源';
+$('sources').open=failed>0;
+for(const [k,v] of Object.entries(data.status))add($('health'),'span',k+' '+v,v.startsWith('失敗')?'warn':'');
+function table(sector){
+ $('sectors').setAttribute('aria-pressed',sector);
+ $('stocks').setAttribute('aria-pressed',!sector);
+ $('rows').replaceChildren();$('columns').replaceChildren();
+ const head=add($('columns'),'tr','');
+ const names=sector?['產業','榜內占比','入榜數','全市場占比','上漲比例','漲跌中位','最大單股占比','榜內上漲股']:['排名','代號','名稱','市場','產業','成交額（億）','漲跌幅'];
+ names.forEach(x=>add(head,'th',x));
+ for(const r of sector?m.sectors:m.stocks){
+  const row=add($('rows'),'tr','',r.strong?'hot':'');
+  const cells=sector?[r.sector,pct(r.top_share),r.top_count,pct(r.share),pct(r.breadth),pct(r.median),pct(r.dominance),r.leaders||'—']:[r.rank,r.Code,r.Name,r.market,r.sector,amount(r.TradeValue),pct(r.ret)];
+  cells.forEach((x,i)=>{
+   const td=add(row,'td','');
+   if(sector&&i===1)add(td,'span',x,'bar').style.setProperty('--share',x);
+   else td.textContent=x;
+   if(i===(sector?5:6)){const v=sector?r.median:r.ret;td.className=v>0?'good':v<0?'warn':''}
+  });
+ }
+}
+if(m){
+ $('day').textContent=m.day+'　收盤成交值';
+ $('headline').textContent='上市櫃 '+m.count+' 檔 · 合計 '+amount(m.total)+' 億元 · 符合廣度條件的產業有 '+(m.sectors.filter(x=>x.strong).map(x=>x.sector).join('、')||'零個')+'。行情擷取於 '+time(m.seen);
+ $('sectors').onclick=()=>table(true);$('stocks').onclick=()=>table(false);table(true);
+}else $('market').textContent='尚無完整的上市櫃收盤行情，請查看本次擷取狀態。';
+for(const t of new Set(data.events.flatMap(e=>e.topics)))add($('topic'),'option',t);
+function events(){
+ const kind=$('kind').value,topic=$('topic').value;
+ const rows=data.events.filter(e=>(!topic||e.topics.includes(topic))&&(kind==='重點'?!['待核實','次要'].includes(e.priority):kind==='全部'||kind===e.status||kind===e.priority));
+ $('news').textContent='近 '+data.days+' 日事件 · '+rows.length+' 則';
+ $('note').textContent='共 '+data.events.length+' 則符合主題，重點清單保留關鍵事件，略過待核實與其他次要標題。';
+ $('items').replaceChildren();
+ if(!rows.length)add($('items'),'p','目前篩選條件下沒有紀錄。');
+ for(const e of rows){
+  const row=add($('items'),'article',''),left=add(row,'div',''),right=add(row,'div','');
+  add(left,'b',e.topics.join(' · '),'hot');add(left,'small',e.source+' · '+e.status+(e.priority==='關鍵事件'?' · 關鍵':''));
+  const link=add(right,'a',e.title+' ↗');link.href=e.url;link.target='_blank';link.rel='noopener noreferrer';
+  if(e.evidence)add(right,'aside',e.evidence);
+  add(right,'small','發布 '+time(e.published)+'　首見 '+time(e.seen)+(e.review?'　'+e.model.split('/')[0]+' 原判 · '+e.review+' '+time(e.reviewed):''));
+ }
+}
+$('topic').onchange=$('kind').onchange=events;events();
+</script></html>

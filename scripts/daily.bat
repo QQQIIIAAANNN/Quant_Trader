@@ -10,3 +10,5 @@ for %%P in (etf stocks) do (
     python -m quant_trader.cli --profile %%P news >> logs\daily.log 2>&1
     python -m quant_trader.cli --profile %%P paper >> logs\daily.log 2>&1
 )
+rem Research only. Run once, after both paper accounts.
+python -m quant_trader.cli monitor >> logs\daily.log 2>&1

@@ -1,0 +1,15 @@
+# 觀察清單不會擴大策略股票池。台灣個股另讀取 universe.yaml。
+watch: ["2454", "2308", "3711", "3105", "5274", "6488", "8299"]
+topics:
+  聯準會: '聯準會|美聯儲|聯儲會|美國聯邦準備|\b(Fed|FOMC)\b|Federal Reserve'
+  台灣政策: '台灣央行|中央銀行|央行理監事|國安基金|國家金融安定基金|金管會|限空令|護盤'
+  美國政策: '川普|特朗普|Trump|白宮|美國商務部|美國政府|關稅|出口管制|實體清單|tariffs?|export controls?'
+  NVIDIA: '輝達|NVIDIA|\bNVDA\b'
+  SpaceX: 'SpaceX|SPCX|星鏈|Starlink|星艦'
+  AI 供應鏈: '超微|美光|博通|海力士|台積電|台積|聯發科|台達電|日月光|\b(AMD|TSMC|Broadcom|Micron|HBM|CoWoS)\b|AI伺服器'
+policy: '升息|降息|利率|貨幣政策|決議|管制|制裁|關稅|禁令|禁售|補貼|法案|晶片|行政命令|實體清單|限空|進場|退場|護盤|匯率|安定基金|國安基金|\b(rates?|tariffs?|trade|semiconductors?|sanctions?|exports?|imports?)\b|artificial intelligence'
+business: '公司債|訂單|出貨|簽約|合約|資本支出|營收|財報|盈餘|獲利|財測|虧損|併購|收購|投資|供應|量產|停工|停產|災害|事故|火災|爆炸|發射|訴訟|擴產|增資|違約|中斷|資安|駭客|交付|延遲|下修|裁員|發布|推出|審查|限制|只租不賣|採購|停電|guidance|earnings|results|announces|acquisition|launch|partnership|contract|production|orders?|outage|delay|recall|shortage'
+noise: '限制員工權利|捐贈|裝修|一表看懂|甩鍋|內鬥|引爆爭議|目標價|概念股|怪獸股|飆股|加碼名單|盤中速報|漲停板|收盤行情|懶人包|抽籤|一次看|預定日期|price target|stocks? to buy|should you buy'
+correction: '否認|澄清|闢謠|駁斥|不實|更正|denies|debunks|refutes'
+uncertain: '擬委託|擬將|計畫中|傳將|恐延|傳出|傳聞|傳言|傳[出有獲]|^傳|據悉|研判|可能|有望|預料|預期|市場猜測|[?？]|rumou?r|reportedly|may |might |could '
+critical: '資本支出|財報|財測|公司債|出口管制|實體清單|制裁|禁令|關稅|升息|降息|護盤|國安基金|停工|停產|火災|爆炸|事故|併購|收購|違約|guidance|earnings|financial results|acquisition|export controls?'

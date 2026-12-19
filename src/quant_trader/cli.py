@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import os
 from datetime import date, datetime, timezone
 
 import anthropic
@@ -37,6 +38,10 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="quant_trader")
     parser.add_argument("--profile", default="etf", help="etf 或 stocks")
     commands = parser.add_subparsers(dest="command", required=True)
+    monitor = commands.add_parser("monitor", help="獨立觀察政策、公司公告及台股產業成交值")
+    monitor.add_argument("--days", type=int, default=14)
+    monitor.add_argument("--news-only", action="store_true", help="只更新事件，行情保留上次日期")
+    monitor.add_argument("--model-dir", default=os.getenv("NEWS_MODEL_DIR"), help="本機新聞語言模型目錄")
     commands.add_parser("dashboard", help="離線整合台美股樣本外回測結果")
     commands.add_parser("fetch", help="下載並快取行情與總經資料")
     backtest = commands.add_parser("backtest", help="執行回測")
@@ -57,6 +62,13 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("yfinance").setLevel(logging.ERROR)
     settings, universe = load_profile(args.profile)
+    if args.command == "monitor":
+        from quant_trader.monitor.run import run
+        if args.days < 1:
+            parser.error("--days 至少為 1")
+        run(resolve_path("data/monitor"), resolve_path(settings["data"]["reports_dir"]),
+            args.days, args.news_only, args.model_dir)
+        return
     if args.command == "dashboard":
         try:
             print(write_dashboard(resolve_path(settings["data"]["reports_dir"])))

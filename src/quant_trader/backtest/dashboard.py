@@ -45,6 +45,8 @@ def write_dashboard(directory: Path) -> Path:
     if flows.exists():
         payload["flows"] = json.loads(pd.read_csv(flows).to_json(orient="records"))
     template = Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
+    if (directory / "monitor.html").exists():
+        template = template.replace("<!--monitor-->", '<a href="monitor.html" style="color:white">市場觀察 ↗</a>')
     data = json.dumps(payload, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")
     path = directory / "dashboard.html"
     path.write_text(template.replace("__DATA__", data), encoding="utf-8")

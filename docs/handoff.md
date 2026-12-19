@@ -4,6 +4,8 @@
 
 ## 1. 專案現況
 
+目前的趨勢訓練與預測統一使用 [Kronos-base](../research/trend/README.md)。另有獨立的 [市場觀察器](monitor.md)，用 `monitor` 更新事件與上市櫃成交排行。它不會改變交易池、情緒分數或買賣。Windows 每日腳本在模擬盤後執行一次。
+
 台美股量化交易研究專案，只做回測與模擬盤，不接券商下單。
 
 - **架構**：五層訊號。
@@ -17,7 +19,7 @@
   - 用 `--profile etf|stocks` 選擇。
 - **指令**：`python -m quant_trader.cli --profile <p> <command>`。
   - command 有 `fetch`、`backtest`、`scan`、`sweep --grid <檔名>`、`paper`、`news`。
-- **測試**：`pytest -q`，目前 60 項全部通過。
+- **測試**：`pytest -q`，研究測試另加 `research/kronos research/trend`。
 - **使用者的 Windows**：每天由 `scripts/daily.bat` 跑兩個設定組合的 `news` 與 `paper`。改到這兩條路徑要特別小心。
 
 ### 已完成的回測結論
