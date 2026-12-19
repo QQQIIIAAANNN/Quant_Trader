@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quant Trader · 策略比較</title>
+<title>Quant Trader · 量化總覽</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f3f5f7;color:#142c3c;font:14px/1.55 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
@@ -45,11 +45,158 @@ td button{padding:0;font-weight:600}
 .up{color:#007461}
 footer{margin:20px 0 36px;font-size:13px}
 @media(max-width:720px){main,header>div{padding-inline:12px}.cards{grid-template-columns:1fr 1fr;gap:8px}.cards>div,section{padding:13px}.cards b{font-size:23px}h1{font-size:23px}#plot{height:246px}button,select{padding:6px 10px}.legend{gap:10px}header span{font-size:11px}}
+[hidden]{display:none!important}
+header{position:sticky;top:0;z-index:5;box-shadow:0 2px 5px #14364514}
+header>div{padding-block:10px;min-height:60px;gap:9px}
+header b{display:flex;align-items:center;gap:10px;white-space:nowrap}
+#pages{background:transparent;padding:0;gap:4px}
+#pages button{color:#c5d9e3;box-shadow:none;font-weight:550;padding:8px 15px;white-space:nowrap}
+#pages button:hover{background:#223f50}
+#pages button[aria-pressed=true]{background:#255363;color:#c5fff1}
+#pages button:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #61b6c4;outline-offset:2px}
+#views iframe{display:block;width:100%;height:calc(100dvh - var(--bar));border:none}
+#overview p{font-size:13px}
+#overview h3{margin:0;font-size:14px}
+#overview section{padding:18px 20px}
+#overview .headlink,#overview .ticker{color:#086764;font-weight:650;font-size:13px}
+.headlink:hover,.ticker:hover{text-decoration:underline}
+.headlink{padding:4px}
+#readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:10px 0 16px}
+#readout article{border:1px solid #dfe8ed;background:white;border-radius:12px;padding:16px 18px}
+#readout h3{color:#526c7e;font-weight:540}
+#readout strong{display:block;margin:5px 0 7px;font-size:23px;letter-spacing:-.02em;line-height:1.4;color:#132e40;font-weight:700}
+#readout article:first-child{background:#113c49;border-color:#113c49}
+#readout article:first-child h3,#readout article:first-child p{color:#c0dce3}
+#readout article:first-child strong{color:#8af1d9}
+#today{display:flex;align-items:center;gap:10px;margin-top:12px;background:#edf6f6;border-radius:9px;padding:12px 14px;flex-wrap:wrap}
+#today[data-state=RISK_OFF]{background:#fff5e3;color:#815418}
+#today b{font-size:15px}
+#today small{color:inherit;font-size:13px}
+#today .count{margin-left:auto}
+:is(#universe,#qualityTable) td{font-size:13px;padding-block:9px}
+:is(#universe,#qualityTable) tbody tr:hover{background:#f5fafa;cursor:pointer}
+:is(#universe,#qualityTable) td:last-child,:is(#universe,#qualityTable) th:last-child{text-align:left;white-space:normal;min-width:180px}
+:is(#universe,#qualityTable) td:nth-child(2){font-weight:600}
+:is(#universe,#qualityTable) td small{display:block;font-size:12px}
+:is(#universe,#qualityTable) .pill{display:inline-block;border-radius:5px;font-size:12px;padding:3px 8px;background:#eef2f5;color:#4c6476;white-space:nowrap}
+:is(#universe,#qualityTable) .pass{background:#e0f5ec;color:#036952}
+:is(#universe,#qualityTable) .off{background:#fff2da;color:#8d5813}
+:is(#universe,#qualityTable) .code{font-size:12px;color:#526d7f;font-weight:500;margin-right:6px}
+#find{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#find select{padding:6px 8px;margin:0;font-size:13px}
+#insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:16px;margin-top:12px}
+#insights article{border-top:2px solid #dfe8ea;padding:10px 2px 0}
+#insights h3{color:#1b4f5d;margin-bottom:5px}
+#insights p{line-height:1.8}
+#overview .scroll{margin-bottom:4px}
+#overview .scroll table{margin:12px 0 6px}
+#overview .empty{text-align:center;padding:20px}
+#overview .hint{display:block;font-size:12px;line-height:1.75}
+#fundamentals{margin-top:18px}
+#toolsRow{margin:0 0 4px}
+#markets button[aria-pressed=true]{background:#066b67;color:white}
+#period{font-size:13px}
+#screenWarning{background:#fff5e3;color:#815418;padding:10px 14px;border-radius:9px}
+#navOverview{display:flex;gap:20px;flex-wrap:wrap;border-bottom:1px solid #cedce4;margin-top:20px}
+#navOverview button{border-bottom:3px solid transparent;padding:7px 1px 10px;color:#526b7e;font-weight:650;border-radius:0}
+#navOverview button[aria-pressed=true]{color:#006960;border-color:#087e77;box-shadow:none;background:none}
+#navOverview button:hover{color:#074b58}
+#overview h2{font-size:17px}
+#today small{font-size:12px}
+@media(max-width:960px){
+ #readout{gap:9px}#readout article{padding:13px}#readout strong{font-size:19px}
+ #pages button{padding:7px 9px}
+ #overview section{padding:15px}
+ :is(#universe,#qualityTable) td,:is(#universe,#qualityTable) th{padding-inline:6px}
+}
+@media(max-width:720px){
+ header>div{padding-block:9px;gap:8px}header b{font-size:13px}header svg{height:21px;width:21px}
+ #pages{width:100%;gap:2px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+ #pages button{padding:7px 0;font-size:clamp(11px,3.2vw,14px)}
+ #readout{grid-template-columns:1fr}
+ #readout article{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px}
+ #readout strong{margin:0;font-size:18px}
+ #readout article p{grid-column:1/-1}
+ #today .count{margin-left:0}
+ #today{align-items:start;gap:5px;flex-direction:column;padding:10px}
+ #overview section{padding:13px}
+ .top{margin:16px 0}
+ #insights{gap:10px}
+ #overview .row{gap:7px}
+ .top{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:start}
+ .top>div{display:contents}
+ .top #heading{grid-row:1;grid-column:1;align-self:center}
+ .top #period{grid-row:2;grid-column:1 / -1;font-size:12px}
+ .top #markets{grid-row:1;grid-column:2}
+ #navOverview{gap:16px;margin-top:12px}
+ #navOverview button{font-size:14px}
+ :is(#universe,#qualityTable),:is(#universe,#qualityTable) tbody{display:block;margin:0}
+ :is(#universe,#qualityTable) thead{display:block;position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ :is(#universe,#qualityTable) tbody tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;gap:4px 2px;padding:12px 0;border-bottom:1px solid var(--line,#dce6ed)}
+ :is(#universe,#qualityTable) tbody tr:last-child{border-bottom:none}
+ :is(#universe,#qualityTable) td,:is(#universe,#qualityTable) td:first-child,:is(#universe,#qualityTable) td:last-child{text-align:left;position:static;box-shadow:none;background:transparent;min-width:0;font-size:12px;border:none;padding:0;white-space:normal}
+ :is(#universe,#qualityTable) td:first-child{grid-column:1/4}
+ :is(#universe,#qualityTable) td:nth-child(2){text-align:right}
+ :is(#universe,#qualityTable) td:last-child{grid-column:1/-1;color:#506477;margin-top:3px}
+ :is(#universe,#qualityTable) td[data-label]:not([data-label=""])::before{display:block;content:attr(data-label);color:#5b7486;font-size:11px;margin:3px 0}
+ #overview .ticker{font-size:15px;text-align:left;padding:2px 0}
+ :is(#universe,#qualityTable) .code{display:inline;font-size:13px}
+ :is(#universe,#qualityTable) .pill{padding:3px 6px}
+ :is(#universe,#qualityTable) td small{display:inline;margin-left:6px}
+ #universe td:first-child small{white-space:nowrap}
+ #find{margin:5px 0}
+ #today .count{font-size:13px}
+ #qualityTable tbody tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #qualityTable tbody tr td:first-child{grid-column:1}
+ #qualityTable tbody tr td:last-child{grid-column:auto;margin:0}
+ #qualityTable tbody tr td:nth-child(even){text-align:right}
+}
+section{scroll-margin-top:calc(var(--bar) + 16px)}
 </style>
-<header><div><b>QUANT TRADER</b><span>純多頭　／　樣本外研究</span><!--monitor--></div></header>
-<main>
-<div class="row top"><div><h1>策略與風險比較</h1><p id="period"></p></div>
+<header><div>
+<b><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#80eed4" aria-hidden="true"><path d="M5 8v17M13 2v20M21 4v14" stroke-width="1.8"/><path fill="#80eed4" d="M3 12h4v8H3zm16-5h4v7h-4z"/><path fill="#102c40" d="M11 6h4v10h-4z"/></svg> QUANT TRADER</b>
+<nav id="pages" aria-label="報表切換">
+<button value="home">量化總覽</button><button value="compare">策略比較</button><button value="forecast">K 線預測</button><button value="monitor">市場觀察</button><button value="accuracy">預測驗證</button>
+</nav></div></header>
+<div id="views" hidden></div>
+<main id="research">
+<div class="row top"><div><h1 id="heading">量化總覽</h1><p id="period"></p></div>
 <nav id="markets" aria-label="市場"><button value="TW">台股</button><button value="US">美股</button></nav></div>
+<div id="overview">
+<div class="row" id="toolsRow"><h2>主動策略與 ETF</h2><button class="headlink" id="compareNow">查看淨值與回撤 →</button></div>
+<div id="readout"></div>
+<p id="screenWarning" hidden></p>
+<div id="navOverview" role="group" aria-label="量化研究">
+<button value="daily">盤後篩選</button><button value="findings">回測結論</button><button value="quality">個股基本面</button>
+</div>
+<section id="quality" hidden>
+<div class="row"><h2 id="qualityTitle"></h2><button class="headlink" id="valueNow">比較篩選效果 →</button></div>
+<p id="qualityDate"></p>
+<div class="scroll"><table id="qualityTable"><thead><tr id="qualityHead"></tr></thead><tbody id="qualityRows"></tbody></table></div>
+<small class="hint" id="qualityNote"></small>
+</section>
+<section id="daily" hidden>
+ <div class="row">
+  <div><h2>盤後篩選</h2><p id="screenDate"></p></div>
+  <div id="find">
+   <select id="filter" aria-label="篩選標的"><option value="all">全部標的</option><option value="candidate">只看策略候選</option><option value="trend">只看多頭動能</option><option value="etf">只看 ETF</option></select>
+   <select id="sort" aria-label="排序標的"><option value="candidate">候選順位</option><option value="momentum">半年漲幅</option><option value="atr">ATR 占比由低到高</option></select>
+  </div>
+ </div>
+ <div id="today"></div>
+ <div class="scroll"><table id="universe">
+  <thead><tr><th>標的 ↗</th><th>策略狀態</th><th>進場型態</th><th>60 日強度排名</th><th>半年漲跌</th><th>ATR 占比</th><th>篩選依據</th></tr></thead>
+  <tbody id="signals"></tbody>
+ </table></div>
+ <p id="noMatches" class="empty" hidden>此條件下沒有符合的標的。</p>
+ <small class="hint" id="screenNote"></small>
+</section>
+<section id="findings"><div class="row"><h2>回測結論</h2><button id="detailNow" class="headlink">查看因子與動能實驗 →</button></div>
+<div id="insights"></div>
+</section>
+<footer>樣本外回測含設定成本，以當地貨幣計價。現有個股名單有存活者偏差。盤後篩選獨立於歷史回測與模型預測，未連動下單。</footer>
+</div>
+<div id="comparison" hidden>
 <div class="row" style="margin-bottom:14px">
 <label>觀察策略<select id="strategy"></select></label>
 <p id="reference"></p></div>
@@ -60,7 +207,7 @@ footer{margin:20px 0 36px;font-size:13px}
 <div id="plot"><canvas aria-label="每日淨值或回撤曲線，逐項指標詳見下表"></canvas><div id="tip" hidden></div></div>
 </section>
 <section><h2>配置表現</h2><p>選擇策略名稱切換圖表。配置比率以外的資金保留現金。</p>
-<div class="scroll"><table><thead><tr><th>策略</th><th>年化報酬</th><th>年化波動</th><th>最大回撤</th><th>Sharpe</th><th>獲利月份</th><th>勝過全額 ETF</th><th>最長水下交易日</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>策略</th><th>年化報酬</th><th>年化波動</th><th>最大回撤</th><th>Sharpe</th><th>交易勝率</th><th>獲利月份</th><th>勝過全額 ETF</th><th>最長水下交易日</th></tr></thead><tbody id="rows"></tbody></table></div>
 <small>勝過基準的比例按月計算。最長水下交易日指淨值連續低於前高的交易日數。個股池存在存活者偏差。</small></section>
 <section id="ablation" hidden>
 <div class="row"><h2>個股訊號拆解</h2><label>比較期間<select id="split"><option value="out_of_sample">樣本外 2017–2026/11</option><option value="in_sample">樣本內 2007–2016</option></select></label></div>
@@ -78,21 +225,254 @@ footer{margin:20px 0 36px;font-size:13px}
 <div class="scroll"><table><thead><tr><th>模型</th><th>樣本數</th><th>全猜漲</th><th>方向正確率</th><th>分數 ≥70% 筆數</th><th>覆蓋率</th><th>高分命中率</th></tr></thead><tbody id="scoreRows"></tbody></table></div>
 <small>分類頭只訓練讀出層，微調另更新最後一層的低秩矩陣。高分樣本經過動能篩選與名額限制後才進入上表。少量樣本的高命中率無法證明穩定性。</small></div>
 </section>
+<section id="fundamentals" hidden>
+<h2>基本面篩選的報酬差距</h2>
+<p>在相同日期，通過基本面條件的股票平均比全部合格股票多賺多少？</p>
+<div class="scroll"><table><thead><tr><th>持有期</th><th>配對期數</th><th>通過 / 樣本</th><th>全部合格</th><th>通過篩選</th><th>扣費報酬差</th></tr></thead><tbody id="valueRows"></tbody></table></div>
+<small>台股採本益比與股價淨值比，美股採獲利與負債比。先在各期等權比較，再平均各期差距。此處為持有期淨報酬，未換算成年化。</small>
+</section>
 <section id="chips" hidden><div class="row"><h2>台股三大法人</h2><div class="row">
 <label>累計<select id="window"></select></label><label>預測<select id="horizon"></select></label></div></div>
 <div class="scroll"><table><thead><tr><th>市場狀態</th><th>法人</th><th>Rank IC</th><th>有效日數</th><th>淨買後上漲率</th><th>淨買後報酬</th><th>同組平均</th><th>差距</th></tr></thead><tbody id="flowRows"></tbody></table></div>
 <small>淨買超占成交量，延後一天。報酬從次日開盤算至指定日收盤，未扣成本。視窗重疊，Rank IC 僅衡量排序能力。風險狀態依策略的總經分數區分。</small></section>
 <footer>以還原價計算，ETF 配置每年首個交易日再平衡，現金零利息，已計入設定交易成本。各市場分別以當地貨幣計價。歷史回測不保證未來績效。</footer>
+</div>
 </main>
 <script type="application/json" id="dataset">__DATA__</script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id), data=JSON.parse($("dataset").textContent);
-const pct=x=>x==null?"—":(x*100).toFixed(2)+"%";
+const pct=x=>!Number.isFinite(x)?"—":(x*100).toFixed(2)+"%";
 const gap=x=>(x>0?"+":"")+(x*100).toFixed(2)+" 個百分點";
 const canvas=document.querySelector("canvas"),ctx=canvas.getContext("2d");
-let market="TW",key="etf",mode="wealth",series=[],labels={};
+let market=data.screen?.[0]?.market||"TW",key="stocks",mode="wealth",series=[],labels={};
 const colors={etf:"#087e77",stocks:"#7743ba",etf_100:"#294e9c",etf_60:"#cf721a",etf_80:"#9b4773",etf_50:"#51788a"};
+const diffText=v=>Math.abs(v)<.00005?"相近":(v<0?"低 ":"高 ")+(Math.abs(v)*100).toFixed(2)+" 個百分點";
+const stateName={RISK_ON:"風險偏好",NEUTRAL:"中性",RISK_OFF:"避險"};
+const localPages={home:"量化總覽",compare:"策略與風險比較"};
+let view="home", horizon=20;
+function syncFrame(frame){
+ if(frame.dataset.ready && frame.id!=="view-monitor"){
+  frame.contentWindow.postMessage({market,horizon,ticker:frame.dataset.ticker},"*");
+  delete frame.dataset.ticker;
+ }
+}
+window.addEventListener("message",event=>{
+ const frame=$("view-"+view);
+ if(!frame || event.source!==frame.contentWindow || !["forecast","accuracy"].includes(view))return;
+ if(["TW","US"].includes(event.data?.market))market=event.data.market;
+ if([5,20,60].includes(event.data?.horizon))horizon=event.data.horizon;
+});
+function node(parent,tag,text,cls=""){
+ const el=document.createElement(tag);
+ el.textContent=text;
+ if(cls)el.className=cls;
+ parent.append(el);
+ return el;
+}
+function changeView(name,ticker){
+ if(!Object.hasOwn(localPages,name)&&!Object.hasOwn(data.pages,name))return;
+ view=name;
+ const external=!!data.pages[view];
+ $("research").hidden=external;
+ $("views").hidden=!external;
+ $("overview").hidden=view!=="home";
+ $("comparison").hidden=view!=="compare";
+ for(const button of $("pages").children){
+  button.setAttribute("aria-pressed",String(button.value===view));
+  if(button.value===view)document.title="Quant Trader · "+button.textContent;
+ }
+ window.scrollTo(0,0);
+ for(const frame of $("views").children) frame.hidden=frame.id!=="view-"+view;
+ if(!external){
+  $("heading").textContent=localPages[view];
+  render();return;
+ }
+ let frame=$("view-"+view);
+ if(!frame){
+  frame=document.createElement("iframe");
+  frame.id="view-"+view;
+  frame.title=document.title;
+  frame.setAttribute("sandbox","allow-scripts allow-popups allow-popups-to-escape-sandbox");
+  frame.onload=()=>{
+   frame.dataset.ready="yes";
+   if(!frame.hidden)syncFrame(frame);
+  };
+  // 內嵌時由母頁切換報表。保留更新時間，避免離線檔案跳到外部路徑。
+  const styles='<style>header a,header b,header .brand{display:none!important}header,header>div,header div{background:transparent!important;color:#506877!important;min-height:0!important;padding-block:0!important}header>div{margin-top:8px!important;font-size:12px}</style>';
+  frame.srcdoc=data.pages[view].replace("<header>",styles+"<header>");
+  $("views").append(frame);
+ }
+ if(ticker)frame.dataset.ticker=ticker;
+ syncFrame(frame);
+}
+for(const button of $("pages").children){
+ if(!localPages[button.value]&&!data.pages[button.value])button.hidden=true;
+ button.onclick=()=>changeView(button.value);
+}
+new ResizeObserver(()=>document.documentElement.style.setProperty("--bar",document.querySelector("header").offsetHeight+"px")).observe(document.querySelector("header"));
+$("compareNow").onclick=()=>{key="stocks";changeView("compare")};
+$("detailNow").onclick=()=>{
+ changeView("compare");
+ const section=["ablation","trend","fundamentals","chips"].find(id=>!$(id).hidden);
+ if(section)$(section).scrollIntoView({block:"start"});
+};
+if(data.screenWarning){
+ $("screenWarning").textContent=data.screenWarning;
+ $("screenWarning").hidden=false;
+}
+let subview="daily";
+function selectPanel(id){
+ const visible=[...$("navOverview").children].filter(b=>!b.hidden);
+ const selected=visible.some(b=>b.value===id)?id:visible[0].value;
+ $("navOverview").hidden=visible.length<2;
+ for(const b of $("navOverview").children){
+  $(b.value).hidden=b.value!==selected;
+  b.setAttribute("aria-pressed",String(b.value===selected));
+ }
+}
+for(const b of $("navOverview").children)b.onclick=()=>{subview=b.value;selectPanel(subview)};
+$("valueNow").onclick=()=>{changeView("compare");$("fundamentals").scrollIntoView({block:"start"})};
+function overview(){
+ const d=data[market],stock=d.stats.stocks,etf=d.stats.etf,ref=d.stats.etf_100;
+ const benchmark=market==="TW"?"0050":"SPY";
+ $("readout").replaceChildren();$("insights").replaceChildren();
+ function card(title,value,detail){
+  const el=node($("readout"),"article","");
+  node(el,"h3",title);node(el,"strong",value);node(el,"p",detail);
+ }
+ card("主動個股 · 年化報酬",pct(stock.cagr),
+      benchmark+" 全額持有 "+pct(ref.cagr)+"，個股年化"+diffText(stock.cagr-ref.cagr)+"。");
+ card("主動個股 · 最大回撤",pct(stock.max_drawdown),
+      benchmark+" 回撤 "+pct(ref.max_drawdown)+"。個股"+(stock.max_drawdown<-.20?"仍超過":"未超過")+" 20% 回撤門檻。");
+ card("主動個股 · 扣費交易勝率",pct(stock.trade_win),
+      "逐月勝過 "+benchmark+" 的比例為 "+pct(stock.month_beat)+"，共 "+stock.month_periods+" 個月。");
+ function finding(title,copy){
+  const el=node($("insights"),"article","");
+  node(el,"h3",title);node(el,"p",copy);
+ }
+ finding("主動 ETF 與持有基準","主動 ETF 年化 "+pct(etf.cagr)+"，最大回撤 "+pct(etf.max_drawdown)+"。相較全額持有，年化"+diffText(etf.cagr-ref.cagr)+"，回撤幅度"+diffText(ref.max_drawdown-etf.max_drawdown)+"。");
+ const balanced=d.stats.etf_50;
+ if(balanced)finding(benchmark+" 與現金各半","每年初再平衡，現金零利息。年化 "+pct(balanced.cagr)+"，最大回撤 "+pct(balanced.max_drawdown)+"。相較主動 ETF，年化"+diffText(balanced.cagr-etf.cagr)+"，回撤幅度"+diffText(etf.max_drawdown-balanced.max_drawdown)+"。");
+ const variants=data.ablation?.filter(r=>r.market===market&&r.period==="out_of_sample")||[];
+ const macro=variants.find(r=>r.variant==="no_macro");
+ if(macro)finding("總經風控","解除總經限制後，個股最大回撤由 "+pct(stock.max_drawdown)+" 變為 "+pct(macro.max_drawdown)+"，年化由 "+pct(stock.cagr)+" 變為 "+pct(macro.cagr)+"。");
+ const momentum=data.summary?.find(r=>r.market===market&&r.period==="oos"&&r.strategy==="momentum");
+ const quality=data.summary?.find(r=>r.market===market&&r.period==="oos"&&r.strategy==="fundamental");
+ if(momentum&&quality)finding(market==="TW"?"動能與估值":"動能與財報","20 日換倉實驗加入"+(market==="TW"?"估值":"財報")+"條件，年化由 "+pct(momentum.cagr)+" 變為 "+pct(quality.cagr)+"，扣費勝率由 "+pct(momentum.hit)+" 變為 "+pct(quality.hit)+"，最大回撤由 "+pct(momentum.drawdown)+" 變為 "+pct(quality.drawdown)+"。");
+ const chips=variants.find(r=>r.variant==="no_chips");
+ if(chips&&market==="TW")finding("外資與投信","取消法人加分後，個股年化由 "+pct(stock.cagr)+" 變為 "+pct(chips.cagr)+"。自營商只做觀察。");
+ const fundamental=data.long_term?.filter(r=>r.market===market&&r.spread!=null)||[];
+ if(fundamental.length)finding("基本面篩選","扣費後，通過篩選組相較同日全體的平均報酬差距為 "+fundamental.map(r=>r.horizon+" 日 "+gap(r.spread)).join("、")+"。");
+ $("detailNow").hidden=!variants.length&&!momentum;
+ $("fundamentals").hidden=!fundamental.length;
+ if(fundamental.length)fillTable("valueRows",fundamental.map(r=>[r.horizon+" 日",r.paired,r.passing+" / "+r.n,pct(r.all_net),pct(r.selected_net),gap(r.spread)]));
+ const list=marketRows();
+ daily(list);
+ $("navOverview").querySelector('[value="daily"]').hidden=!list.length;
+ const companies=list.filter(r=>r.profile==="stocks");
+ const hasQuality=companies.some(r=>r.quality);
+ $("navOverview").querySelector('[value="quality"]').hidden=!hasQuality;
+ if(hasQuality)financials(companies);
+ $("valueNow").hidden=!fundamental.length;
+ selectPanel(subview);
+}
+function tickerButton(tr,r){
+ const button=node(tr.insertCell(),"button","","ticker");
+ const code=r.symbol.replace(".TW","");
+ node(button,"span",code,"code");button.append(r.name);
+ button.setAttribute("aria-label",code+" "+r.name+" K 線與量化依據");
+ tr.onclick=()=>changeView("forecast",r.symbol);
+}
+function financials(companies){
+ const taiwan=market==="TW",stamp=companies.find(r=>r.quality).quality.as_of;
+ const fields=taiwan?["估值日","本益比","歷史門檻","股價淨值比"]:["申報日","財報期末","淨利（億美元）","負債占資產"];
+ const value=n=>n==null?"—":n.toLocaleString("zh-TW",{maximumFractionDigits:2,minimumFractionDigits:2});
+ $("qualityTitle").textContent=taiwan?"台股估值快照":"美股財報快照";
+ $("qualityDate").textContent="研究評估日 "+stamp+"　·　只使用評估日前已公布的資料，未參與盤後篩選。";
+ $("qualityHead").replaceChildren();
+ for(const key of ["標的 ↗","研究條件",...fields])node($("qualityHead"),"th",key);
+ $("qualityRows").replaceChildren();
+ for(const r of companies){
+  const q=r.quality,tr=$("qualityRows").insertRow();
+  tickerButton(tr,r);
+  const label=q?.passed==null?"資料不足":q.passed?"符合":"未達";
+  node(tr.insertCell(),"span",label,q?.passed?"pill pass":"pill");
+  let cells=["—","—","—","—"];
+  if(q){
+   cells=taiwan?[q.available,value(q.pe),value(q.cutoff),value(q.pbr)]:
+    [q.available,q.end,q.net_income==null?"—":value(q.net_income/1e8)+(q.period==="year"?" 年":" 季"),pct(q.liability_ratio)+(q.estimated?" *":"")];
+  }
+  cells.forEach((v,i)=>{const c=tr.insertCell();c.dataset.label=fields[i];c.textContent=v});
+ }
+ $("qualityNote").textContent=taiwan?
+  "本益比須為正，且不超過該股前 756 筆中正值的第 80 百分位，股價淨值比也須為正。少於 252 筆有效本益比不判讀。":
+  "採最近一期正淨利，負債占資產不高於 75%。年、季表示該筆淨利的涵蓋期間。* 表示負債以資產減權益估算。";
+}
+function marketRows(){return (data.screen||[]).filter(row=>row.market===market)}
+function daily(list){
+ if(!list.length)return;
+ const stock=list.find(r=>r.signals?.profile==="stocks")?.signals;
+ const group=stock||list.find(r=>r.signals)?.signals;
+ $("screenDate").textContent=list[0].day+" 收盤　·　選擇標的查看 K 線與量化依據";
+ const today=$("today");today.replaceChildren();
+ today.dataset.state=group?.regime||"";
+ const count=list.filter(r=>r.signals?.candidate).length;
+ const covered=list.filter(r=>r.signals);
+ const total=covered.length;
+ if(group){
+  node(today,"b",stateName[group.regime]+"　·　"+(group.regime==="RISK_OFF"?"暫停開新倉":"曝險上限 "+Math.round(100*group.cap)+"%"));
+  node(today,"small","美債資料 "+group.macro_dates.us2y+"　VIX "+group.macro_dates.vix);
+  const mix=["stocks","etf"].map(profile=>{
+   const rows=covered.filter(r=>r.signals.profile===profile);
+   return (profile==="etf"?"ETF":"個股")+" "+(rows.length?rows.filter(r=>r.signals.candidate).length+" / "+rows.length:"未判讀");
+  });
+  node(today,"b",count+" / "+total+" 檔通過篩選","count");
+  node(today,"small",mix.join("　"));
+ }else{
+  node(today,"b","無完整策略判讀");
+  node(today,"small","本次只列量價觀察，未納入候選統計。");
+ }
+ const strength=group?group.rs_window+" 日強度":"強度";
+ $("universe").querySelectorAll("th")[3].textContent=strength+"排名";
+ const filter=$("filter"),orderBy=$("sort");
+ filter.querySelector('[value="candidate"]').disabled=!group;
+ orderBy.querySelector('[value="atr"]').disabled=!group;
+ if(!group && filter.value==="candidate")filter.value="all";
+ orderBy.querySelector('[value="candidate"]').disabled=!group;
+ if(!group)orderBy.value="momentum";
+ const f=filter.value,sort=orderBy.value;
+ const rows=list.filter(r=>f==="all"||f==="candidate"&&r.signals?.candidate||f==="trend"&&r.trend||f==="etf"&&r.profile==="etf");
+ function order(r){
+  if(sort==="momentum")return -r.momentum;
+  if(sort==="atr")return r.signals?.atr_pct??Infinity;
+  const s=r.signals;
+  if(!s)return Infinity;
+  return (s.candidate?0:1000)+(s.profile==="etf"?100:0)+(s.candidate||s.rs_rank||99);
+ }
+ rows.sort((a,b)=>order(a)-order(b)||a.symbol.localeCompare(b.symbol));
+ $("signals").replaceChildren();
+ $("noMatches").hidden=rows.length>0;
+ for(const r of rows){
+  const s=r.signals, tr=$("signals").insertRow();
+  tickerButton(tr,r);
+  if(Number.isFinite(r.last))node(tr.cells[0],"small",r.last.toLocaleString("zh-TW",{minimumFractionDigits:2,maximumFractionDigits:2})+(market==="TW"?" TWD":" USD"));
+  const blocked=s?.regime==="RISK_OFF";
+  const label=s?.candidate?(s.profile==="etf"?"ETF ":"")+"候選 "+s.candidate:!s?"未判讀":blocked?"暫停開倉":"未入選";
+  node(tr.insertCell(),"span",label,"pill"+(s?.candidate?" pass":blocked?" off":""));
+  tr.insertCell().textContent=s?.setup||"—";
+  tr.insertCell().textContent=s?.rs_rank&&s.rs_count>1?s.rs_rank+" / "+s.rs_count:"—";
+  tr.insertCell().textContent=pct(r.momentum);
+  tr.insertCell().textContent=pct(s?.atr_pct);
+  ["","","型態",strength,"半年漲跌","ATR 占比"].forEach((label,i)=>tr.cells[i].dataset.label=label);
+  const last=tr.insertCell();
+  last.textContent=s?.candidate?"通過進場條件":s?.reasons.filter(reason=>!blocked||reason!=="總經限制開倉").join("、")||(blocked?"總經限制開倉":"資料不足");
+  if(r.sector)node(last,"small",r.sector.sector+"　成交值第 "+r.sector.rank+" 名");
+ }
+ $("screenNote").textContent="個股與 ETF 各自排名。ATR 占比為近 14 日平均真實波幅除以收盤價。半年漲跌採 126 個交易日。多頭動能為另項研究篩選。候選以空手帳戶計算，未納入實際持倉和可用資金，Kronos 預測未參與。";
+}
+$("filter").onchange=$("sort").onchange=()=>daily(marketRows());
+
 function dot(k){return '<i style="--ink:'+(colors[k]||"#46667c")+'"></i>'+labels[k]}
 function render(){
  const d=data[market],s=d.stats[key],ref=d.stats.etf_100;
@@ -101,9 +481,10 @@ function render(){
  for(const k of Object.keys(d.curves))if(/^etf_\d+$/.test(k))labels[k]=name+" "+Number(k.slice(4))+"%";
  $("strategy").replaceChildren(...Object.keys(d.curves).map(k=>new Option(labels[k],k)));
  $("strategy").value=key;
- $("period").textContent=d.dates[0]+"  —  "+d.dates.at(-1)+"　·　"+d.dates.length.toLocaleString()+" 個交易日";
+ $("period").textContent="樣本外回測　"+d.dates[0]+" 至 "+d.dates.at(-1);
  $("reference").textContent="基準　"+name+" 全額持有";
- for(const b of document.querySelectorAll("nav button"))b.setAttribute("aria-pressed",String(b.value===market||b.value===mode));
+ for(const b of document.querySelectorAll("#markets button,#modes button"))b.setAttribute("aria-pressed",String(b.value===market||b.value===mode));
+ if(view==="home"){overview();return}
  const cards=[
  ["年化報酬",pct(s.cagr),"較基準 "+gap(s.cagr-ref.cagr)],
  ["最大回撤",pct(s.max_drawdown),"較基準 "+gap(s.max_drawdown-ref.max_drawdown)],
@@ -111,19 +492,21 @@ function render(){
  ["基準下跌時勝出",key==="etf_100"?"—":pct(s.month_beat_down),"基準下跌 "+s.month_down_periods+" 個月"]];
  $("cards").innerHTML=cards.map(([a,b,c])=>'<div style="--ink:'+(colors[key]||"#46667c")+'"><p>'+a+'</p><b>'+b+'</b><small>'+c+'</small></div>').join("");
  $("rows").innerHTML=Object.entries(d.stats).map(([k,r])=>'<tr data-id="'+k+'" class="'+(k===key?"selected":"")+'"><td><button>'+dot(k)+'</button></td>'+
- [pct(r.cagr),pct(r.vol),pct(r.max_drawdown),r.sharpe?.toFixed(2)??"—",pct(r.month_positive),k==="etf_100"?"—":pct(r.month_beat),r.underwater_days].map(x=>"<td>"+x+"</td>").join("")+"</tr>").join("");
+ [pct(r.cagr),pct(r.vol),pct(r.max_drawdown),r.sharpe?.toFixed(2)??"—",pct(r.trade_win),pct(r.month_positive),k==="etf_100"?"—":pct(r.month_beat),r.underwater_days].map(x=>"<td>"+x+"</td>").join("")+"</tr>").join("");
  $("title").textContent=mode==="wealth"?"淨值走勢 · 起始值 100":"距歷史高點的跌幅";
  series=[...new Set([key,"etf_100","etf_60"].filter(k=>d.curves[k]))].map(k=>{
    let peak=0;
    return {k,ys:d.curves[k].map(y=>{peak=Math.max(y,peak);return mode==="wealth"?y:y/peak-1})};
  });
  $("legend").innerHTML=series.map(({k})=>"<span>"+dot(k)+"</span>").join("");
+ overview();
  trend();
  ablation();
  $("chips").hidden=market!=="TW"||!data.flows;
  draw();
 }
 function draw(mouse){
+ if(view!=="compare")return;
  const w=canvas.clientWidth,h=canvas.clientHeight,r=window.devicePixelRatio||1;
  canvas.width=w*r;canvas.height=h*r;ctx.scale(r,r);
  const dates=data[market].dates, values=series.flatMap(s=>s.ys);
@@ -209,5 +592,5 @@ $("modes").onclick=e=>{if(e.target.value){mode=e.target.value;render()}};
 $("strategy").onchange=e=>{key=e.target.value;render()};
 $("rows").onclick=e=>{const row=e.target.closest("tr");if(row){key=row.dataset.id;render()}};
 canvas.onpointermove=e=>draw(e.offsetX);canvas.onpointerleave=()=>draw();
-window.onresize=()=>draw();render();
+window.onresize=()=>draw();changeView("home");
 </script></html>

@@ -11,7 +11,7 @@ python -m quant_trader.cli monitor
 python -m quant_trader.cli monitor --news-only --days 3
 ```
 
-開啟 `reports/monitor.html`，可以切換產業、個股、主題及事件類型。先產生觀察報表再執行 `dashboard`，策略儀表板會附上相對連結。兩份 HTML 可離線查看，更新需重跑。新聞來源的超連結需要網路。
+開啟 `reports/monitor.html`，可以切換產業、個股、主題及事件類型。先產生觀察報表再執行 `dashboard`，量化儀表板會將觀察頁內嵌至「市場觀察」。兩份 HTML 可離線查看，更新需重跑。新聞來源的超連結需要網路。
 
 完整更新讀取最近一個共同交易日的日報。Windows 的 `scripts/daily.bat` 會在兩個模擬帳戶執行完畢後更新一次。盤中可另排 `scripts/monitor_news.bat`，例如每 15 分鐘執行一次，避開每日批次並禁止重疊。它只更新事件，保留上次完整收盤行情與擷取時間。未安裝任何常駐程式。RSS 和公告可能延遲或只提供最近一批，無法保證即時或回補完整歷史。預設 14 日是顯示與擷取上限。
 

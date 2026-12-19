@@ -4,6 +4,8 @@
 
 ## 1. 專案現況
 
+[量化儀表板](forecast.md)入口為 `reports/dashboard.html`。兩組樣本外 `compare` 完成後可用 `python -m quant_trader.cli dashboard` 離線整合報表。先備妥基本面研究快照、`monitor` 與下述 K 線即可同時查看盤後判讀、個股估值、回測與預測驗證。各頁保留資料時點，僅供研究。
+
 用 `python -m research.kronos.chart` 產生 [日、週、月 K 預測與歷史回放](forecast.md)。預測專用資料與固定回測快照分開。每次會同步更新 `reports/accuracy.html`，保留 `data/forecast/published/` 才能持續核對前瞻預測。多期回放已驗證，見 [Kronos 第 9 節](backtest_kronos.md#9-多期回放與收盤區間校準)。原始路徑及校準區間皆未用於風控。
 
 已修正停牌、開盤價與最低費用，最新績效以[同期間每日比較](backtest_etf.md#每日樣本外實測)和[訊號拆解](backtest_stocks.md#成交修正與個股訊號拆解)為準。早期選參報告保留原始數字。

@@ -6,7 +6,7 @@
 - 實作任務：[docs/tasks.md](docs/tasks.md)
 - 回測結果：[ETF](docs/backtest_etf.md)、[個股](docs/backtest_stocks.md)、[Kronos 評估](docs/backtest_kronos.md)
 - 工作交接：[handoff.md](docs/handoff.md)
-- [Kronos-base K 線預測、區間驗證與前瞻核對](docs/forecast.md)
+- [量化儀表板、Kronos-base K 線預測與前瞻驗證](docs/forecast.md)
 - [政策、公司事件與台股成交觀察](docs/monitor.md)
 - [個股動能與 Kronos-base 趨勢微調](research/trend/README.md)
 - 參數：`config/settings.yaml`（覆寫：ETF `config/settings_etf.yaml`、個股 `config/settings_stocks.yaml`）；掃描範圍 `config/sweep_*.yaml`
@@ -61,7 +61,7 @@ python -m research.ablation                       # 個股七組訊號拆解
 python -m research.kronos.validation              # 選用，固定快照多期回放，需另備模型權重
 python -m research.kronos.chart                   # 預測和驗證頁，需另備模型權重
 python -m research.kronos.accuracy                # 僅用本機留存資料重算驗證
-python -m quant_trader.cli dashboard               # 整合以上樣本外結果為單檔 HTML
+python -m quant_trader.cli dashboard               # 離線整合既有報表為單檔 HTML
 python research/annual_comparison.py                # 離線重算報告內的完整樣本外年度
 python -m quant_trader.cli backtest --period all     # 回測：is | oos | all
 python -m quant_trader.cli sweep --grid sweep_etf_exits --period is   # 參數掃描（config/<grid>.yaml）
@@ -73,13 +73,18 @@ python -m quant_trader.cli paper --start 2026-01-02  # 首次執行時從指定�
 
 | 輸出 | 位置 |
 |---|---|
+| 量化儀表板 | `reports/dashboard.html`，單檔可離線開啟 |
 | K 線與驗證 | `reports/forecast.html`、`reports/accuracy.html`、`reports/validation/*.csv` |
 | 回測報表 | `reports/<profile>_<period>.html`（互動圖表）、`_summary.md`、`_equity.csv`、`_trades.csv` |
 | 模擬帳戶 | `data/paper/<profile>_<market>.json`（移走即重新開始）、報表 `reports/paper_<profile>.html` |
 | 新聞與評分 | `data/news/<日期>.csv`、`data/news_scores/<日期>.csv` |
 | 行情快取 | `data/cache/` |
 
-完成 etf 和 stocks 的 `compare --period oos` 後，執行 `python -m quant_trader.cli dashboard`，用瀏覽器開啟 `reports/dashboard.html`。可切換市場、策略、淨值與回撤。若另有 `stocks_oos_flows.csv`，台股頁籤會顯示三大法人統計。這是離線報表，更新來源後需重新產生。
+完成 etf 和 stocks 的 `compare --period oos` 後，執行 `python -m quant_trader.cli dashboard`。用瀏覽器開啟 [量化儀表板](docs/forecast.md) `reports/dashboard.html`，只需攜帶這個檔案。
+
+- **量化總覽**可切換台美股，對照主動個股與 0050、SPY 的年化報酬、最大回撤、扣費交易勝率及逐月勝出比例。「回測結論」列出主動 ETF、現金配置及已完成的訊號實驗。
+- **盤後篩選**與**個股基本面**使用 `research.kronos.chart` 的同批資料。點選標的進入日、週、月 K，按「展開量化依據」查看入選或被排除的原因。基本面需先依[研究說明](research/trend/README.md)準備本機資料。
+- **策略比較**提供淨值、回撤與各項研究明細。已產生的 K 線、[市場觀察](docs/monitor.md)和預測驗證會一併內嵌。缺少選用資料時仍可讀取回測。
 
 `data/`、`reports/`、`logs/` 不進版控。
 
