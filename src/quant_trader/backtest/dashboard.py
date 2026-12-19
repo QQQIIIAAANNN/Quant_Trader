@@ -103,6 +103,11 @@ def write_dashboard(directory: Path) -> Path:
         page = directory / f"{name}.html"
         if page.is_file():
             pages[name] = page.read_text(encoding="utf-8")
+    for filename in ("research_latest.html", "research.html"):
+        report = directory / "broad" / filename
+        if report.is_file():
+            pages["broad"] = report.read_text(encoding="utf-8")
+            break
     snapshot = directory / "forecast_screen.json"
     screen = _screen_rows(snapshot, pages.get("forecast", ""))
     if screen:

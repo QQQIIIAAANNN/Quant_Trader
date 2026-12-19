@@ -1,0 +1,28 @@
+# 研究池只影響明確指定 broad 的工作，不更動 daily.bat。
+coverage: 0.56
+minimum_listings: {TW: 1500, US: 4500}
+max_source_gap_days: 7
+minimum_sessions: 200
+# 切斷價格基準無法可靠銜接的區段。長期停牌、換股等保留原始行情供核對。
+breaks:
+  TW: [0.7, 1.4]
+  US: [0.1, 10.0]
+  gap_days: 30
+rotation:
+  min_session_names: 100
+  window: 20
+  streak: 3
+  min_members: 3
+  min_flow_coverage: 0.5
+  min_quote_coverage: 0.9
+  top: 3
+  horizons: [1, 5, 20]
+start: "2024-01-02"
+sources:
+  tw_release: "data-daily-2026-12-18/nanachi-tw-daily-2024-01-02_to_2026-12-18.zip"
+  tw_sha256: daab4cb46eecbbd89e4319d16baf8e38a861d0e2269d836f0b56460c7953b4ec
+  us_revision: 6084447a7c8fb5e0156bc62685b2d69733b91b5d
+  us_sha256:
+    stock_prices: f597a8f674cdf1c9ced143289067e1da6227fada844c94b288c261c36eef50c1
+    stock_dividend_events: 74eb287d98b0ec03713736ec8576e85c89d61b7fd8dc53049c301a5886cc61b8
+    stock_split_events: b94ba18ff77eaf05fee0bdecb402ca9dfafa82f3c2fd546c3f54fce1d7897ff1

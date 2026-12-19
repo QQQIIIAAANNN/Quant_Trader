@@ -51,9 +51,11 @@ aside{border-left:3px solid #1a8878;padding-left:10px;margin:6px 0;font-size:14p
 <section>
 <div class="row"><h2 id="news"></h2>
 <nav><select id="topic" aria-label="主題"><option value="">全部主題</option></select>
+<select id="industry" aria-label="產業"><option value="">全部產業</option></select>
+<select id="importance" aria-label="重要性"><option value="">全部重要性</option><option value="高">重要性高</option><option value="中">重要性中</option><option value="低">重要性低</option></select>
 <select id="kind" aria-label="篩選"><option>重點</option><option>全部</option><option>關鍵事件</option><option>公告</option><option>報導</option><option>澄清報導</option><option>待核實</option><option>次要</option></select></nav></div>
 <p id="note"></p><div id="items"></div>
-<small>首見是本機首次擷取時間。語言模型只排列閱讀優先順序，無法查證消息。不同媒體可能報導同一事件。請點標題核對來源。</small>
+<small>首見是本機首次擷取時間。模型估計重要性、主要產業及發布後有效交易日，無法查證消息。不同媒體可能報導同一事件。請點標題核對來源。</small>
 </section>
 </main>
 <script>
@@ -91,9 +93,12 @@ if(m){
  $('sectors').onclick=()=>table(true);$('stocks').onclick=()=>table(false);table(true);
 }else $('market').textContent='尚無完整的上市櫃收盤行情，請查看本次擷取狀態。';
 for(const t of new Set(data.events.flatMap(e=>e.topics)))add($('topic'),'option',t);
+for(const t of new Set(data.events.map(e=>e.industry).filter(Boolean)))add($('industry'),'option',t);
 function events(){
  const kind=$('kind').value,topic=$('topic').value;
- const rows=data.events.filter(e=>(!topic||e.topics.includes(topic))&&(kind==='重點'?!['待核實','次要'].includes(e.priority):kind==='全部'||kind===e.status||kind===e.priority));
+ const industry=$('industry').value, importance=$('importance').value;
+ const rows=data.events.filter(e=>(!industry||industry===e.industry)&&(!importance||importance===e.importance)
+    &&(!topic||e.topics.includes(topic))&&(kind==='重點'?!['待核實','次要'].includes(e.priority):kind==='全部'||kind===e.status||kind===e.priority));
  $('news').textContent='近 '+data.days+' 日事件 · '+rows.length+' 則';
  $('note').textContent='共 '+data.events.length+' 則符合主題，重點清單保留關鍵事件，略過待核實與其他次要標題。';
  $('items').replaceChildren();
@@ -102,9 +107,11 @@ function events(){
   const row=add($('items'),'article',''),left=add(row,'div',''),right=add(row,'div','');
   add(left,'b',e.topics.join(' · '),'hot');add(left,'small',e.source+' · '+e.status+(e.priority==='關鍵事件'?' · 關鍵':''));
   const link=add(right,'a',e.title+' ↗');link.href=e.url;link.target='_blank';link.rel='noopener noreferrer';
+  if(e.industry)add(right,'small','重要性 '+e.importance+'　'+e.industry+' · '+(e.direction===1?'偏多':e.direction===-1?'偏空':'方向不明')+'　發布後 '+e.ttl_sessions+' 個交易日');
   if(e.evidence)add(right,'aside',e.evidence);
-  add(right,'small','發布 '+time(e.published)+'　首見 '+time(e.seen)+(e.review?'　'+e.model.split('/')[0]+' 原判 · '+e.review+' '+time(e.reviewed):''));
+  add(right,'small','發布 '+time(e.published)+'　首見 '+time(e.seen)+(e.review?'　'+e.model.split('/')[0]+' 判讀 · '+e.review+' '+time(e.reviewed):''));
  }
 }
-$('topic').onchange=$('kind').onchange=events;events();
+for(const id of ['topic','industry','importance','kind'])$(id).onchange=events;
+events();
 </script></html>

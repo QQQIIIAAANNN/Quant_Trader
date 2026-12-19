@@ -12,6 +12,21 @@
 - 參數：`config/settings.yaml`（覆寫：ETF `config/settings_etf.yaml`、個股 `config/settings_stocks.yaml`）；掃描範圍 `config/sweep_*.yaml`
 - 股票池：`config/universe.yaml`（個股）、`config/universe_etf.yaml`（市值型 ETF）
 
+## 擴大池研究
+
+[完整實測](docs/backtest_broad.md) · [重跑方式](research/broad/README.md)
+
+新增獨立的 broad 設定，涵蓋 1,118 檔台股與 3,126 檔美股。固定歷史比較與最新盤後資料分開。從專案根目錄執行以下指令可建立股票名單查詢與族群排行。
+
+```bash
+python -m research.broad.snapshot --latest
+python -m research.broad.rotation --latest
+python -m quant_trader.cli --profile broad scan --latest
+python -m research.broad.report --latest
+```
+
+開啟 `reports/broad/research_latest.html`。若已完成原本兩組樣本外 compare，重跑 dashboard 即可在「族群與擴大池」檢視。固定回測、事件驗證、Kronos 微調與基本面比較需分別執行，報表會依現有結果載入。原預測頁與模擬盤仍使用原股票池。
+
 ## 結構
 
 ```

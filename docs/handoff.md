@@ -1,6 +1,6 @@
 # 工作交接
 
-給接手的 agent（Codex）。先讀本文件，再依需要讀 [strategy.md](strategy.md)、[tasks.md](tasks.md) 與三份回測報告。
+給接手的 agent（Codex）。先讀本文件，再依需要讀 [strategy.md](strategy.md)、[tasks.md](tasks.md) 與各項回測報告。
 
 ## 1. 專案現況
 
@@ -22,7 +22,7 @@
   - L5 新聞情緒：Claude 打分
 - **設定組合**：
   - `config/settings.yaml` 是基底，`settings_etf.yaml`、`settings_stocks.yaml` 只寫覆寫的部分。
-  - 用 `--profile etf|stocks` 選擇。
+  - 用 `--profile etf|stocks` 選擇。獨立研究另有 `--profile broad`。
 - **指令**：`python -m quant_trader.cli --profile <p> <command>`。
   - command 有 `fetch`、`backtest`、`scan`、`sweep --grid <檔名>`、`paper`、`news`。
 - **測試**：`pytest -q`，完整測試用 `python -m pytest -q tests research`。
@@ -75,7 +75,7 @@
 
 ## 4. 待辦任務
 
-每個任務邊界獨立，依序編號。**H3、H4 需要使用者先做決定，未經同意不要開始。**
+每個任務邊界獨立，依序編號。H3 已依使用者指定的兩地各半覆蓋目標執行第一階段。H4 仍需確認風控取捨。
 
 ### H1　Kronos 機率分佈訊號檢驗（研究，不改策略）
 
@@ -109,14 +109,11 @@
   - `daily.bat` 單獨失敗時不影響 `news`／`paper`。
   - 文件寫明累積 3 個月後如何做對照。
 
-### H3　擴大股票池（需使用者確認資料來源）
+### H3　擴大股票池（已完成第一階段）
 
-- **背景**：MACD 篩動能股需要大池子，也能降低存活者偏差；embedding 加梯度提升模型也需要更多樣本。
-- **待決定**：
-  - 台灣 50 加 Nasdaq-100 是否足夠。
-  - 是否需要歷史成分股：需要另找資料來源，目前允許的主機裡沒有。
-- **範圍**：新增 `config/universe_*.yaml`；可能要讓產業鏈過濾（L2）在大池子時可停用，基底已支援 `supply_chain.min_strength: null`。
-- **驗收**：用同樣的樣本內／樣本外規則重跑個股校正，並和 18 檔的結果對照，寫進 `backtest_stocks.md`。
+選入台股 1,118 檔、美股 3,126 檔。使用 2024 年起行情，另存最新資料供盤後掃描。已完成同期間原始 18 檔與擴大池對照、族群輪動、事件回看及原 18 檔量價籌碼微調與財報過濾。見[研究報告](backtest_broad.md)和[操作說明](../research/broad/README.md)。新頁在執行 report 後重建 dashboard 即可內嵌。每日模擬盤未擴池。
+
+長期仍需各期成分股、下市資訊和更早的還原行情，才能用 2007–2016 校正、2017 年起驗證。事件前瞻尚待到期。
 
 ### H4　個股回撤控制（需使用者確認可接受的報酬代價）
 

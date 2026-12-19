@@ -2,6 +2,7 @@
 
 設定檔組合（profile）：
 - stocks：settings.yaml + universe.yaml
+- broad：沿用 stocks 的技術與風控設定，股票依當期產業分組
 - etf：settings.yaml 覆寫 settings_etf.yaml + universe_etf.yaml
 """
 
@@ -33,6 +34,8 @@ def deep_merge(base: dict, override: dict) -> dict:
 def load_profile(name: str, config_dir: Path = CONFIG_DIR) -> tuple[dict, dict]:
     """回傳 (settings, universe)。"""
     settings = load_yaml(config_dir / "settings.yaml")
+    if name == "broad":
+        settings = deep_merge(settings, load_yaml(config_dir / "settings_stocks.yaml"))
     override = config_dir / f"settings_{name}.yaml"
     if override.exists():
         settings = deep_merge(settings, load_yaml(override))

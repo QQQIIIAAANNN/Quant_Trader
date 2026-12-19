@@ -113,6 +113,7 @@ header b{display:flex;align-items:center;gap:10px;white-space:nowrap}
  header>div{padding-block:9px;gap:8px}header b{font-size:13px}header svg{height:21px;width:21px}
  #pages{width:100%;gap:2px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
  #pages button{padding:7px 0;font-size:clamp(11px,3.2vw,14px)}
+ #pages:has(button[value="broad"]:not([hidden])){grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
  #readout{grid-template-columns:1fr}
  #readout article{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px}
  #readout strong{margin:0;font-size:18px}
@@ -156,7 +157,7 @@ section{scroll-margin-top:calc(var(--bar) + 16px)}
 <header><div>
 <b><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#80eed4" aria-hidden="true"><path d="M5 8v17M13 2v20M21 4v14" stroke-width="1.8"/><path fill="#80eed4" d="M3 12h4v8H3zm16-5h4v7h-4z"/><path fill="#102c40" d="M11 6h4v10h-4z"/></svg> QUANT TRADER</b>
 <nav id="pages" aria-label="報表切換">
-<button value="home">量化總覽</button><button value="compare">策略比較</button><button value="forecast">K 線預測</button><button value="monitor">市場觀察</button><button value="accuracy">預測驗證</button>
+<button value="home">量化總覽</button><button value="compare">策略比較</button><button value="forecast">K 線預測</button><button value="monitor">市場觀察</button><button value="accuracy">預測驗證</button><button value="broad">族群與擴大池</button>
 </nav></div></header>
 <div id="views" hidden></div>
 <main id="research">
@@ -259,7 +260,7 @@ function syncFrame(frame){
 }
 window.addEventListener("message",event=>{
  const frame=$("view-"+view);
- if(!frame || event.source!==frame.contentWindow || !["forecast","accuracy"].includes(view))return;
+ if(!frame || event.source!==frame.contentWindow || !["forecast","accuracy","broad"].includes(view))return;
  if(["TW","US"].includes(event.data?.market))market=event.data.market;
  if([5,20,60].includes(event.data?.horizon))horizon=event.data.horizon;
 });

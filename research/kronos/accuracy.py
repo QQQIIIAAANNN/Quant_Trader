@@ -90,7 +90,7 @@ def refresh(directory, root=ROOT, now=None, *, link_to_chart=False):
         ledger.to_csv(out / "ledger.csv", index=False)
         for (market, horizon), batch in ledger.groupby(KEYS):
             pending = batch.loc[batch.status == "pending", "target"]
-            counts.append(dict(market=market, horizon=horizon, **batch.status.value_counts().to_dict(),
+            counts.append(dict(market=market, horizon=int(horizon), **batch.status.value_counts().to_dict(),
                                next=str(pending.min().date()) if len(pending) else None))
         done = ledger[ledger.status == "settled"]
         results += summary(done, "forward")

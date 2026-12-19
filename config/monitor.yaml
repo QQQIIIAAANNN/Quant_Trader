@@ -13,3 +13,13 @@ noise: '限制員工權利|捐贈|裝修|一表看懂|甩鍋|內鬥|引爆爭議
 correction: '否認|澄清|闢謠|駁斥|不實|更正|denies|debunks|refutes'
 uncertain: '擬委託|擬將|計畫中|傳將|恐延|傳出|傳聞|傳言|傳[出有獲]|^傳|據悉|研判|可能|有望|預料|預期|市場猜測|[?？]|rumou?r|reportedly|may |might |could '
 critical: '資本支出|財報|財測|公司債|出口管制|實體清單|制裁|禁令|關稅|升息|降息|護盤|國安基金|停工|停產|火災|爆炸|事故|併購|收購|違約|guidance|earnings|financial results|acquisition|export controls?'
+
+# 一則事件先選一個主要產業，再各自評估台美股票池對應的等權組合。
+event_industries:
+  半導體: {TW: [半導體], US: [Information Technology]}
+  電子製造: {TW: [電腦及週邊設備, 電子零組件, 其他電子], US: [Information Technology]}
+  金融: {TW: [金融保險], US: [Financials]}
+  航太工業: {TW: [電機機械], US: [Industrials]}
+  通訊: {TW: [通信網路], US: [Communication]}
+  能源: {TW: [油電燃氣, 綠能環保], US: [Energy]}
+  全市場: {TW: [], US: []}

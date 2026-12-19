@@ -120,3 +120,14 @@ def test_long_term_results_do_not_require_other_trend_reports(reports):
     rows = [dict(market="TW", horizon=60, spread=-0.005), dict(market="US", horizon=120, spread=None)]
     pd.DataFrame(rows).to_csv(folder / "long_term.csv", index=False)
     assert payload(reports)["long_term"] == rows
+
+
+def test_optional_broad_page_prefers_latest_without_changing_core_screen(reports):
+    folder = reports / "broad"
+    folder.mkdir()
+    (folder / "research.html").write_text("<main>fixed</main>")
+    assert payload(reports)["pages"]["broad"] == "<main>fixed</main>"
+    (folder / "research_latest.html").write_text("<main>latest</main>")
+    result = payload(reports)
+    assert result["pages"]["broad"] == "<main>latest</main>"
+    assert "screen" not in result

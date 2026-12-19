@@ -36,6 +36,11 @@ def load_raw(settings: dict, universe: dict, end: date) -> RawData:
 
     end 為今天或之後時不使用快取（當日資料可能尚未收盤）。
     """
+    if settings["data"].get("panel_dir"):
+        from quant_trader.data.broad import load_snapshot
+
+        bars, macro = load_snapshot(settings, universe, min(snapshot_end(settings), end))
+        return RawData(bars=bars, macro=macro, flows={}, news_scores=None)
     start = date.fromisoformat(settings["data"]["history_start"])
     cache_dir = resolve_path(settings["data"]["cache_dir"]) if end < date.today() else None
     indices = universe["market_index"]
@@ -97,6 +102,8 @@ def build_market_data(
 
     chain_series = _chain_series(bars, universe, settings, calendar, market)
     tickers = [t for t in tradable_tickers(universe) if market_of(t) is market]
+    if settings.get("data", {}).get("panel_dir"):
+        tickers = [t for t in tickers if t in bars]
     return MarketData(
         market=market,
         calendar=calendar,
@@ -124,15 +131,30 @@ def _prepare_bars(ohlcv: pd.DataFrame, calendar: pd.DatetimeIndex, settings: dic
     params = settings["technical"]
     # 停牌期間的重複報價不能壓低 ATR，亦不算有效交易日。
     traded = ohlcv.loc[ohlcv["volume"] > 0]
-    frame = technical.add_signals(technical.add_indicators(traded, params), params)
-    frame["rs_return"] = frame["close"].pct_change(settings["scoring"]["rs_window"])
+
+    def indicators(rows):
+        result = technical.add_signals(technical.add_indicators(rows, params), params)
+        result["rs_return"] = result["close"].pct_change(settings["scoring"]["rs_window"])
+        return result
+
+    if "segment" in traded and traded.segment.nunique() > 1:
+        frame = pd.concat([indicators(group) for _, group in traded.groupby("segment")])
+        frame["price_break"] = frame.segment.diff().gt(0)
+        # 價格基準改變時，前一盤下的委託無效，所有指標重新暖身。
+        frame.loc[frame.price_break, "open"] = float("nan")
+    else:
+        frame = indicators(traded)
     frame = frame.reindex(calendar)
-    frame[technical.SIGNAL_COLUMNS] = frame[technical.SIGNAL_COLUMNS].fillna(False).astype(bool)
+    if "price_break" in frame:
+        frame["price_break"] = frame.price_break.eq(True)
+    frame[technical.SIGNAL_COLUMNS] = frame[technical.SIGNAL_COLUMNS].eq(True)
     return frame
 
 
 def _chain_series(bars, universe, settings, calendar, market) -> dict[str, pd.Series]:
     """各產業鏈強度，對齊到市場日曆（台股只能用前一個美股交易日）。"""
+    if not settings["supply_chain"].get("enabled", True):
+        return {key: pd.Series(0., index=calendar) for key in universe["chains"]}
     align = align_next_day if market is Market.TW else align_same_day
     return {
         chain_id: align(

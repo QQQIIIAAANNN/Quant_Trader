@@ -129,6 +129,11 @@ def account_result(account: Account) -> AccountResult:
 
 def step_day(account: Account, data: MarketData, day: pd.Timestamp, settings: dict) -> list[Fill]:
     """單日流程：開盤執行前一日排定的賣出與買進 → 收盤檢查持倉 → 排定次日訂單。回傳當日成交。"""
+    if settings.get("data", {}).get("panel_dir"):
+        for ticker in account.positions:
+            quotes = data.bars[ticker]
+            if "price_break" in quotes and quotes.at[day, "price_break"]:
+                raise ValueError(f"{ticker} 在持有期間 {day.date()} 行情斷裂，須先核對公司行動")
     filled_before = len(account.fills)
     _execute_exits(account, data, day, settings)
     _execute_entries(account, data, day, settings)

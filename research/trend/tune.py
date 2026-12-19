@@ -64,10 +64,13 @@ class TrendHead(nn.Module):
             self.adapter = nn.Sequential(nn.Linear(width, rank, bias=False), nn.Linear(rank, hidden, bias=False))
             nn.init.zeros_(self.adapter[-1].weight)
 
-    def forward(self, y, g):
+    def encode(self, y, g):
         if self.adapter is not None:
             y = y + self.adapter(g)
-        return self.classifier(self.norm(y)).squeeze(-1)
+        return self.norm(y)
+
+    def forward(self, y, g):
+        return self.classifier(self.encode(y, g)).squeeze(-1)
 
 
 def fit(norm, y, g, labels, rank):

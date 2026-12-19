@@ -34,3 +34,7 @@ python -m pytest -q tests research/kronos research/trend
 `data/trend/<快照終日>` 保存 FinMind 與 SEC Companyfacts 原始回應和整理過的表。原始 SEC 檔可含較新申報，處理時依 filed 截止。網路失敗時先確認來源狀態，重跑只下載尚未保存的檔案。新下載的歷史資料可能已被供應商更正。
 
 `reports/trend/` 內的 predictions.csv 是逐筆預測與淨報酬，calibration.csv 是全體合格樣本的分類正確率、Brier 分數與高分覆蓋率，summary.csv 是獨立組合結果。各個 pt 檔只含分類頭、正規化及選用的低秩矩陣，須搭配原始權重。`r0` 只訓練分類頭，`r4` 同時調整最後一層前饋網路的輸出投影，`_70` 要求模型分數至少 70%，`_fund` 額外套用基本面篩選。重跑會更新同名檔案，變更設定或資料時請重新訓練。股票池和報酬期間見 [研究結果](../../docs/backtest_stocks.md)。
+
+## 量價、籌碼與基本面延伸
+
+[聯合微調、單日重播及財報檢驗](../broad/README.md)使用原 18 檔和獨立資料夾。只在訓練期估算額外特徵的尺度，保留缺籌碼旗標。原本的 tune 和 evaluate 指令仍可獨立執行。

@@ -29,3 +29,16 @@ quality:
   pe_max_age: 7
   max_liabilities: 0.75
   filing_max_age: 150
+multitask:
+  calibration_start: "2015-01-01"
+  window: 20
+  flow_window: 5
+  streak: 3
+  vol_weight: 0.5
+  blend: [0, 0.25, 0.5, 0.75, 1.0]
+  max_log_adjustment: 2.0
+fusion:
+  min_growth: 0.0
+  min_cash_conversion: 0.8
+  max_annual_age: 450
+  tail_loss: -0.10

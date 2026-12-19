@@ -1,6 +1,7 @@
-"""命令列入口：python -m quant_trader.cli <command> [--profile etf|stocks]"""
+"""命令列入口：python -m quant_trader.cli [--profile etf|stocks|broad] <command>"""
 
 import argparse
+import json
 import logging
 import os
 from datetime import date, datetime, timezone
@@ -36,7 +37,7 @@ log = logging.getLogger("quant_trader")
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="quant_trader")
-    parser.add_argument("--profile", default="etf", help="etf 或 stocks")
+    parser.add_argument("--profile", default="etf", help="etf、stocks 或 broad（研究用大型股票池）")
     commands = parser.add_subparsers(dest="command", required=True)
     monitor = commands.add_parser("monitor", help="獨立觀察政策、公司公告及台股產業成交值")
     monitor.add_argument("--days", type=int, default=14)
@@ -49,7 +50,8 @@ def main(argv: list[str] | None = None) -> None:
     for name, description in [("compare", "主動策略與 ETF／現金配置"), ("flows", "台股三大法人短期研究")]:
         command = commands.add_parser(name, help=description)
         command.add_argument("--period", choices=["is", "oos", "all"], default="oos")
-    commands.add_parser("scan", help="盤後掃描候選標的")
+    scanner = commands.add_parser("scan", help="盤後掃描候選標的")
+    scanner.add_argument("--latest", action="store_true", help="broad 掃描另存的最新批次")
     sweep = commands.add_parser("sweep", help="參數掃描（讀取 config/<grid>.yaml）")
     sweep.add_argument("--period", choices=["is", "oos", "all"], default="is")
     sweep.add_argument("--grid", required=True, help="config/ 下的掃描檔名（不含 .yaml），例如 sweep_etf_exits")
@@ -62,6 +64,20 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("yfinance").setLevel(logging.ERROR)
     settings, universe = load_profile(args.profile)
+    if getattr(args, "latest", False) and not settings["data"].get("panel_dir"):
+        parser.error("只有 broad 需要 --latest，其他設定預設已使用當日資料")
+    if settings["data"].get("panel_dir"):
+        if args.command == "scan":
+            from quant_trader.data.broad import scan_settings
+
+            settings = scan_settings(settings, args.latest)
+        if args.command not in {"fetch", "scan", "backtest", "compare", "sweep"}:
+            parser.error("broad 是研究快照，只支援 fetch、scan、backtest、compare 和 sweep")
+        if getattr(args, "period", None) == "all":
+            args.period = "oos"
+        if getattr(args, "period", None) == "is":
+            parser.error("批次資料始於 2024 年，無法覆蓋 2007–2016 樣本內期間")
+        log.info("大型研究池批次快照，最後日期 %s", snapshot_end(settings))
     if args.command == "monitor":
         from quant_trader.monitor.run import run
         if args.days < 1:
@@ -132,13 +148,21 @@ def scan(args, settings: dict, universe: dict) -> None:
     out_dir = resolve_path(settings["data"]["reports_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc)
+    summary = {}
     for market, data in load_dataset(settings, universe, date.today()).items():
         day = closed_calendar(data.calendar, market, now)[-1]
         equity = settings["capital"][market.value.lower()]["initial"]
         table = scan_market(data, day, settings, equity)
         print(f"\n[{market.value}] {day.date()} {data.regime[day].value}")
         print(table.to_string(index=False) if not table.empty else "無候選標的")
+        if settings["data"].get("panel_dir"):
+            summary[market.value] = dict(day=str(day.date()), regime=data.regime[day].value,
+                                         count=len(table))
+            if table.empty:
+                table = pd.DataFrame(columns=["date", "ticker", "setup", "score", "close", "stop", "shares", "regime"])
         table.to_csv(out_dir / f"scan_{market.value.lower()}_{day.date()}.csv", index=False)
+    if summary:
+        (out_dir / "scan_summary.json").write_text(json.dumps(summary), encoding="utf-8")
 
 
 def paper_command(args, settings: dict, universe: dict) -> None:
