@@ -9,6 +9,7 @@ import pandas as pd
 import requests
 
 from quant_trader.backtest.allocation import compare
+from quant_trader.backtest.dashboard import write_dashboard
 from quant_trader.backtest.dataset import build_dataset, load_dataset, load_raw, snapshot_end
 from quant_trader.backtest.engine import run_backtest
 from quant_trader.backtest.flows import study_flows
@@ -36,6 +37,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="quant_trader")
     parser.add_argument("--profile", default="etf", help="etf 或 stocks")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("dashboard", help="離線整合台美股樣本外回測結果")
     commands.add_parser("fetch", help="下載並快取行情與總經資料")
     backtest = commands.add_parser("backtest", help="執行回測")
     backtest.add_argument("--period", choices=["is", "oos", "all"], default="all")
@@ -55,6 +57,12 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("yfinance").setLevel(logging.ERROR)
     settings, universe = load_profile(args.profile)
+    if args.command == "dashboard":
+        try:
+            print(write_dashboard(resolve_path(settings["data"]["reports_dir"])))
+        except FileNotFoundError as error:
+            raise SystemExit(f"缺少 {error.filename}，請先對 etf 和 stocks 執行 compare --period oos") from error
+        return
     commands_by_name = {
         "fetch": fetch,
         "compare": research_command,

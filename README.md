@@ -53,6 +53,7 @@ pytest
 python -m quant_trader.cli compare --period oos     # 主動 ETF 與 ETF／現金配置
 python -m quant_trader.cli --profile stocks compare # 主動個股與 ETF／現金配置
 python -m quant_trader.cli --profile stocks flows   # 台股三大法人短期訊號研究
+python -m quant_trader.cli dashboard               # 整合以上樣本外結果為單檔 HTML
 python research/annual_comparison.py                # 離線重算報告內的完整樣本外年度
 python -m quant_trader.cli backtest --period all     # 回測：is | oos | all
 python -m quant_trader.cli sweep --grid sweep_etf_exits --period is   # 參數掃描（config/<grid>.yaml）
@@ -68,6 +69,8 @@ python -m quant_trader.cli paper --start 2026-01-02  # 首次執行時從指定�
 | 模擬帳戶 | `data/paper/<profile>_<market>.json`（移走即重新開始）、報表 `reports/paper_<profile>.html` |
 | 新聞與評分 | `data/news/<日期>.csv`、`data/news_scores/<日期>.csv` |
 | 行情快取 | `data/cache/` |
+
+完成 etf 和 stocks 的 `compare --period oos` 後，執行 `python -m quant_trader.cli dashboard`，用瀏覽器開啟 `reports/dashboard.html`。可切換市場、策略、淨值與回撤。若另有 `stocks_oos_flows.csv`，台股頁籤會顯示三大法人統計。這是離線報表，更新來源後需重新產生。
 
 `data/`、`reports/`、`logs/` 不進版控。
 

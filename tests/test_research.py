@@ -87,3 +87,23 @@ def test_flows_command(monkeypatch, synthetic_raw, etf_profile, tmp_path):
     assert len(summary.signal.unique()) == 9
     assert set(summary.horizon) == {1, 5, 20}
     assert summary.rank_ic.isna().all()
+
+
+def test_dashboard_rejects_mixed_benchmarks(tmp_path):
+    from quant_trader.backtest.dashboard import write_dashboard
+
+    dates = ["2025-01-02", "2025-01-03"]
+    for profile in ("etf", "stocks"):
+        prefix = f"{profile}_oos_compare"
+        rows = []
+        for market in ("TW", "US"):
+            frame = pd.DataFrame({"etf_100": [100, 110], "etf_60": [100, 106], "active": [100, 99]}, index=dates)
+            frame.to_csv(tmp_path / f"{prefix}_{market}_equity.csv", index_label="date")
+            rows.extend(dict(start=dates[0], end=dates[1], market=market, strategy=k) for k in frame)
+        pd.DataFrame(rows).to_csv(tmp_path / f"{prefix}.csv", index=False)
+    dashboard = write_dashboard(tmp_path).read_text(encoding="utf-8")
+    assert "__DATA__" not in dashboard and '"stocks":[100.0,99.0]' in dashboard
+    frame.loc[dates[1], "etf_60"] = 150
+    frame.to_csv(tmp_path / "stocks_oos_compare_TW_equity.csv", index_label="date")
+    with pytest.raises(ValueError, match="基準不一致"):
+        write_dashboard(tmp_path)

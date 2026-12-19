@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quant Trader · 策略比較</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f7;color:#142c3c;font:14px/1.55 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1190px;padding:0 24px;margin:auto}
+header{background:#112c3c;color:white}
+header>div,.row,nav,.legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header>div,.row{justify-content:space-between}
+header>div{padding-block:16px}
+header b{letter-spacing:2px;font-size:15px}
+header span{font-size:12px;color:#a5ded4}
+nav{background:#e8eef1;padding:4px;gap:2px;border-radius:9px}
+button,select{font:inherit;color:inherit;cursor:pointer;border:none;border-radius:6px;background:transparent;padding:6px 16px}
+button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #13304720;font-weight:700}
+select{border:1px solid #cbd7de;background:white;margin-left:4px}
+h1,h2,p{margin:0}
+h1{font-size:28px;letter-spacing:.04em}
+h2{font-size:17px}
+.top{margin:26px 0 18px}
+p,small,footer{color:#506877}
+section,.cards>div{background:white;border:1px solid #dde5eb;border-radius:14px;padding:20px}
+section{margin:16px 0}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.cards b{display:block;font-size:27px;font-weight:650;margin:4px 0}
+.cards>div{border-top:3px solid var(--ink)}
+.legend{font-size:13px;margin:12px 0 2px;gap:20px}
+i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;background:var(--ink)}
+#plot{height:310px;position:relative}
+canvas{width:100%;height:100%;touch-action:pan-y}
+#tip{position:absolute;background:#102b3cf5;color:white;padding:10px 14px;border-radius:8px;pointer-events:none;min-width:156px;top:10px;font-size:12px}
+#tip div{display:flex;justify-content:space-between;gap:14px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;margin:12px 0}
+td,th{text-align:right;border-bottom:1px solid #e6edf2;padding:10px 12px}
+td:first-child,th:first-child{text-align:left}
+th{color:#577080;font-weight:500;background:#f6f8fa;font-size:13px}
+tr.selected{background:#eff9f6}
+tr[data-id]:hover{background:#f0f5f9}
+td button{padding:0;font-weight:600}
+.down{color:#b33e35}
+.up{color:#007461}
+footer{margin:20px 0 36px;font-size:13px}
+@media(max-width:720px){main,header>div{padding-inline:12px}.cards{grid-template-columns:1fr 1fr;gap:8px}.cards>div,section{padding:13px}.cards b{font-size:23px}h1{font-size:23px}#plot{height:246px}button,select{padding:6px 10px}.legend{gap:10px}header span{font-size:11px}}
+</style>
+<header><div><b>QUANT TRADER</b><span>純多頭　／　樣本外研究</span></div></header>
+<main>
+<div class="row top"><div><h1>策略與風險比較</h1><p id="period"></p></div>
+<nav id="markets" aria-label="市場"><button value="TW">台股</button><button value="US">美股</button></nav></div>
+<div class="row" style="margin-bottom:14px">
+<label>觀察策略<select id="strategy"></select></label>
+<p id="reference"></p></div>
+<div class="cards" id="cards"></div>
+<section>
+<div class="row"><h2 id="title"></h2><nav id="modes" aria-label="圖表"><button value="wealth">淨值</button><button value="drawdown">回撤</button></nav></div>
+<div class="legend" id="legend"></div>
+<div id="plot"><canvas aria-label="每日淨值或回撤曲線，逐項指標詳見下表"></canvas><div id="tip" hidden></div></div>
+</section>
+<section><h2>配置表現</h2><p>選擇策略名稱切換圖表。配置比率以外的資金保留現金。</p>
+<div class="scroll"><table><thead><tr><th>策略</th><th>年化報酬</th><th>年化波動</th><th>最大回撤</th><th>Sharpe</th><th>獲利月份</th><th>勝過全額 ETF</th><th>最長水下交易日</th></tr></thead><tbody id="rows"></tbody></table></div>
+<small>勝過基準的比例按月計算。最長水下交易日指淨值連續低於前高的交易日數。個股池存在存活者偏差。</small></section>
+<section id="chips" hidden><div class="row"><h2>台股三大法人</h2><div class="row">
+<label>累計<select id="window"></select></label><label>預測<select id="horizon"></select></label></div></div>
+<div class="scroll"><table><thead><tr><th>市場狀態</th><th>法人</th><th>Rank IC</th><th>有效日數</th><th>淨買後上漲率</th><th>淨買後報酬</th><th>同組平均</th><th>差距</th></tr></thead><tbody id="flowRows"></tbody></table></div>
+<small>淨買超占成交量，延後一天。報酬從次日開盤算至指定日收盤，未扣成本。視窗重疊，Rank IC 僅衡量排序能力。風險狀態依策略的總經分數區分。</small></section>
+<footer>以還原價計算，ETF 配置每年首個交易日再平衡，現金零利息，已計入設定交易成本。各市場分別以當地貨幣計價。歷史回測不保證未來績效。</footer>
+</main>
+<script type="application/json" id="dataset">__DATA__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), data=JSON.parse($("dataset").textContent);
+const pct=x=>x==null?"—":(x*100).toFixed(2)+"%";
+const gap=x=>(x>0?"+":"")+(x*100).toFixed(2)+" 個百分點";
+const canvas=document.querySelector("canvas"),ctx=canvas.getContext("2d");
+let market="TW",key="etf",mode="wealth",series=[],labels={};
+const colors={etf:"#087e77",stocks:"#7743ba",etf_100:"#294e9c",etf_60:"#cf721a",etf_80:"#9b4773",etf_50:"#51788a"};
+function dot(k){return '<i style="--ink:'+(colors[k]||"#46667c")+'"></i>'+labels[k]}
+function render(){
+ const d=data[market],s=d.stats[key],ref=d.stats.etf_100;
+ const name=market==="TW"?"0050":"SPY";
+ labels={etf:"主動 ETF",stocks:"主動個股"};
+ for(const k of Object.keys(d.curves))if(/^etf_\d+$/.test(k))labels[k]=name+" "+Number(k.slice(4))+"%";
+ $("strategy").replaceChildren(...Object.keys(d.curves).map(k=>new Option(labels[k],k)));
+ $("strategy").value=key;
+ $("period").textContent=d.dates[0]+"  —  "+d.dates.at(-1)+"　·　"+d.dates.length.toLocaleString()+" 個交易日";
+ $("reference").textContent="基準　"+name+" 全額持有";
+ for(const b of document.querySelectorAll("nav button"))b.setAttribute("aria-pressed",String(b.value===market||b.value===mode));
+ const cards=[
+ ["年化報酬",pct(s.cagr),"較基準 "+gap(s.cagr-ref.cagr)],
+ ["最大回撤",pct(s.max_drawdown),"較基準 "+gap(s.max_drawdown-ref.max_drawdown)],
+ ["獲利月份",pct(s.month_positive),Math.round(s.month_positive*s.month_periods)+" / "+s.month_periods+" 個月"],
+ ["基準下跌時勝出",key==="etf_100"?"—":pct(s.month_beat_down),"基準下跌 "+s.month_down_periods+" 個月"]];
+ $("cards").innerHTML=cards.map(([a,b,c])=>'<div style="--ink:'+(colors[key]||"#46667c")+'"><p>'+a+'</p><b>'+b+'</b><small>'+c+'</small></div>').join("");
+ $("rows").innerHTML=Object.entries(d.stats).map(([k,r])=>'<tr data-id="'+k+'" class="'+(k===key?"selected":"")+'"><td><button>'+dot(k)+'</button></td>'+
+ [pct(r.cagr),pct(r.vol),pct(r.max_drawdown),r.sharpe?.toFixed(2)??"—",pct(r.month_positive),k==="etf_100"?"—":pct(r.month_beat),r.underwater_days].map(x=>"<td>"+x+"</td>").join("")+"</tr>").join("");
+ $("title").textContent=mode==="wealth"?"淨值走勢 · 起始值 100":"距歷史高點的跌幅";
+ series=[...new Set([key,"etf_100","etf_60"].filter(k=>d.curves[k]))].map(k=>{
+   let peak=0;
+   return {k,ys:d.curves[k].map(y=>{peak=Math.max(y,peak);return mode==="wealth"?y:y/peak-1})};
+ });
+ $("legend").innerHTML=series.map(({k})=>"<span>"+dot(k)+"</span>").join("");
+ $("chips").hidden=market!=="TW"||!data.flows;
+ draw();
+}
+function draw(mouse){
+ const w=canvas.clientWidth,h=canvas.clientHeight,r=window.devicePixelRatio||1;
+ canvas.width=w*r;canvas.height=h*r;ctx.scale(r,r);
+ const dates=data[market].dates, values=series.flatMap(s=>s.ys);
+ const wealth=mode==="wealth",hi=wealth?Math.ceil(Math.max(...values)/100)*100:0;
+ const lo=wealth?0:Math.min(-.1,Math.floor(Math.min(...values)*10)/10);
+ const X=i=>48+(w-66)*i/(dates.length-1),Y=y=>14+(h-46)*(hi-y)/(hi-lo);
+ ctx.font="11px system-ui";ctx.fillStyle="#567080";ctx.textAlign="right";
+ for(let j=0;j<=4;j++){
+  const value=lo+j*(hi-lo)/4,y=Y(value);
+  ctx.fillText(wealth?value.toFixed(0):+(100*value).toFixed(1)+"%",42,y+4);
+  ctx.fillStyle="#e5ecf0";ctx.fillRect(48,y,w-66,1);ctx.fillStyle="#567080";
+ }
+ ctx.textAlign="center";
+ let last=-100;
+ dates.forEach((date,i)=>{if((!i||date.slice(0,4)!==dates[i-1].slice(0,4))&&X(i)-last>52){ctx.fillText(date.slice(0,4),X(i),h-7);last=X(i)}});
+ for(const {k,ys} of [...series].reverse()){
+  ctx.beginPath();ctx.strokeStyle=(colors[k]||"#46667c");ctx.lineWidth=k===key?2.2:1.35;
+  ys.forEach((v,i)=>ctx.lineTo(X(i),Y(v)));ctx.stroke();
+ }
+ const tip=$("tip");tip.hidden=mouse==null;
+ if(tip.hidden)return;
+ const i=Math.max(0,Math.min(dates.length-1,Math.round((mouse-48)/(w-66)*(dates.length-1))));
+ ctx.fillRect(X(i),14,1,h-46);
+ tip.innerHTML=dates[i]+series.map(({k,ys})=>"<div><span>"+dot(k)+"</span><b>"+(wealth?ys[i].toFixed(2):pct(ys[i]))+"</b></div>").join("");
+ tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,X(i)>w/2?X(i)-tip.offsetWidth-8:X(i)+8))+"px";
+}
+function flows(){
+ const state={RISK_ON:"風險偏好",NEUTRAL:"中性",RISK_OFF:"避險"};
+ const names={trust:"投信",foreign:"外資",dealer:"自營商"};
+ $("flowRows").innerHTML=data.flows.filter(f=>f.horizon===$("horizon").value*1&&f.signal.split("_").at(-1)===$("window").value).map(f=>{
+   const diff=f.buy_return==null?null:f.buy_return-f.all_return;
+   return "<tr>"+[state[f.regime],names[f.signal.split("_")[0]],f.rank_ic?.toFixed(3)??"—",f.rank_days,pct(f.buy_win),pct(f.buy_return),pct(f.all_return)].map(v=>"<td>"+v+"</td>").join("")+
+   '<td class="'+(diff>0?"up":"down")+'">'+(diff==null?"—":gap(diff))+"</td></tr>";
+ }).join("");
+}
+if(data.flows){
+ for(const id of ["window","horizon"]){
+  const choices=[...new Set(data.flows.map(f=>id==="window"?Number(f.signal.split("_").at(-1)):f.horizon))].sort((a,b)=>a-b);
+  $(id).replaceChildren(...choices.map(v=>new Option(v+" 日",v,false,v===5)));$(id).onchange=flows;
+ }
+ flows();
+}
+$("markets").onclick=e=>{if(e.target.value){market=e.target.value;render()}};
+$("modes").onclick=e=>{if(e.target.value){mode=e.target.value;render()}};
+$("strategy").onchange=e=>{key=e.target.value;render()};
+$("rows").onclick=e=>{const row=e.target.closest("tr");if(row){key=row.dataset.id;render()}};
+canvas.onpointermove=e=>draw(e.offsetX);canvas.onpointerleave=()=>draw();
+window.onresize=()=>draw();render();
+</script></html>
