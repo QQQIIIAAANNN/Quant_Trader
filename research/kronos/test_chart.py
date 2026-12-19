@@ -118,3 +118,23 @@ def test_direction_is_separate_from_interval_coverage():
 
     result = chart.replay_summary({"a": item({"future": 120.}), "b": item({"future": 100.00001}), "c": item({})})
     assert result["TW"][5] == dict(count=2, hits=1, inside=0)
+
+
+def test_twse_settlement_only_dates_are_not_trading_days():
+    pytest.importorskip("exchange_calendars")
+    result = chart.sessions(Market.TW, pd.Timestamp("2027-02-01"), 2)
+    assert list(result) == list(pd.to_datetime(["2027-02-11", "2027-02-12"]))
+
+
+def test_calendar_revision_preserves_first_target(tmp_path):
+    point = dict(end="2027-03-24", close=110., p10=95., p90=120., up=24)
+    live = dict(day="2026-12-18", last=100., D={n: [point.copy()] for n in chart.PERIODS})
+    data = dict(generated="initial", samples=32, entries={"2330.TW": dict(live=live)})
+    root = tmp_path / "published"
+    chart.save_records(data, root, tmp_path)
+    live["D"][60][0]["end"] = "2027-03-26"
+    for _ in range(2):
+        chart.save_records(dict(data, generated="later"), root, tmp_path)
+    files = list((root / live["day"]).glob("*.csv"))
+    assert len(files) == 2
+    assert {pd.read_csv(p).target.iloc[-1] for p in files} == {"2027-03-24", "2027-03-26"}

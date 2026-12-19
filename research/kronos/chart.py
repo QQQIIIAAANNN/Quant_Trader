@@ -25,7 +25,18 @@ PERIODS = (5, 20, HORIZON)
 @lru_cache
 def calendar(market):
     import exchange_calendars as xc
-    return xc.get_calendar("XTAI" if market == Market.TW else "XNYS")
+    if market == Market.US:
+        return xc.get_calendar("XNYS")
+
+    from exchange_calendars.exchange_calendar_xtai import XTAIExchangeCalendar
+
+    class TaipeiCalendar(XTAIExchangeCalendar):
+        @property
+        def adhoc_holidays(self):
+            # 證交所 116 年開休市表，農曆年前兩天只辦交割。4.13.4 尚未列入。
+            return super().adhoc_holidays + [date(2027, 2, 2), date(2027, 2, 3)]
+
+    return TaipeiCalendar()
 
 
 def closed_day(market, now):
@@ -207,6 +218,10 @@ def save_records(payload, root, directory):
                                 horizon=n, target=end["end"], last=live["last"], median=end["close"],
                                 p10=end["p10"], p90=end["p90"], up=end["up"], samples=payload["samples"]))
         path = folder / f"{symbol}.csv"
+        if path.exists() and pd.read_csv(path).target.tolist() != [r["target"] for r in records]:
+            # 日曆更新時另存修正版，保留最初使用的到期日。
+            revision = "_".join(r["target"] for r in records)
+            path = folder / f"{symbol}_{revision}.csv"
         if not path.exists():
             pd.DataFrame(records).to_csv(path, index=False, mode="x")
         rows.extend(records)

@@ -128,7 +128,7 @@ QUANT TRADER <span>KRONOS-BASE</span></div><div class="mutedDate" id="stamp"></d
 <p>行情採 Yahoo 還原價，成交量以股計。日 K 輸入最近 64 個交易日，由 Kronos-base 原始生成模型取樣 32 條路徑。圖中未套用另行微調的二元分類頭。價格為模型估值，未套用交易所升降單位或漲跌停限制。</p>
 <p>每條路徑先依交易所日曆聚合，再分別取開、高、低、收的中位數。高低價包含開收價。預測起點或終點若在週、月中，截斷處的 K 棒只包含該段交易日。橫軸每格為一根 K 棒，移動游標或點按查看涵蓋日期。未來休市日仍可能變動。</p>
 <p>藍色 K 棒空心為漲、實心為跌。藍色區間表示各期收盤價的第 10 至 90 百分位。上漲路徑按期末收盤高於截止收盤的次數計算。這些數字未經機率校準，無法保證實際價格涵蓋率。遠期誤差可能擴大，尤其在行情急漲急跌時。</p>
-<p>回放使用本次還原價快照，從截止日前資料重建一次預測。後續行情只供揭曉對照。方向相符以預測期末收盤中位數與實際收盤，相對截止收盤同為上漲、平盤或下跌計算。資料商事後還原與修訂可能影響結果，單次回放無法估算勝率。所有資訊僅供研究，未連動模擬交易。</p>
+<p>回放使用本次還原價快照，從截止日當天及以前的資料重建一次預測。後續行情只供揭曉對照。方向相符以預測期末收盤中位數與實際收盤，相對截止收盤同為上漲、平盤或下跌計算。資料商事後還原與修訂可能影響結果，單次回放無法估算勝率。所有資訊僅供研究，未連動模擬交易。</p>
 </details>
 </main>
 <script>
@@ -244,6 +244,8 @@ function render(){
   const price=d.actual[p.end],audit=payload.summary[item.market][days];
   $('outcome').textContent=price==null?'當日沒有實際收盤資料。':
     '實際收盤 '+fmt(price)+'　實際報酬 '+pct(price/d.last-1)+'　實際與預測報酬相差 '+fmt(Math.abs(price-p.close)/d.last*100)+' 個百分點';
+  const missing=d.D[days].filter(r=>d.actual[r.end]==null).map(r=>r.end);
+  if(missing.length)add($('outcome'),'div','缺少實際收盤 '+missing.join('、')+'，保留預定日期，未補值。');
   add($('outcome'),'div',(item.market==='TW'?'台股':'美股')+'同批回放　方向相符 '+audit.hits+' / '+audit.count+'　收盤落入區間 '+audit.inside+' / '+audit.count+'　僅一個起點');
  }
  $('caption').textContent='還原價 · 成交量以股計。'+(freq==='D'?'':'週月 K 在預測起點分開，首尾可能為部分期間。')+'藍色為模型情境，路徑占比未經校準。'+(days===60?' 遠期誤差可能放大。':'');
@@ -352,9 +354,9 @@ function tooltip(){
  const rows=[['開盤',r.open],['最高',r.high],['最低',r.low],['收盤',r.close]];
  if(forecast){
   rows.push(['P10',r.p10],['P90',r.p90]);
-  if(reveal&&series().actual[r.end]!=null)rows.push(['實際收盤',series().actual[r.end]]);
+  if(reveal)rows.push(['實際收盤',series().actual[r.end]]);
  }else rows.push(['成交量',r.volume]);
- for(const [k,v] of rows){const el=add(tip,'div','');add(el,'span',k);add(el,'span',fmt(v,k==='成交量'?0:2))}
+ for(const [k,v] of rows){const el=add(tip,'div','');add(el,'span',k);add(el,'span',v==null?'無資料':fmt(v,k==='成交量'?0:2))}
  const w=canvas.clientWidth;
  tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,a+tip.offsetWidth+14<w?a+12:a-tip.offsetWidth-12))+'px';
  tip.style.top='20px';
