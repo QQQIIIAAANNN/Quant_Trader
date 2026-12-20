@@ -58,7 +58,7 @@ def judge(client, key, payload):
     return dict(verdict="keep", reason_code="unavailable", confidence=0.0)
 
 
-def daily(market, as_of, candidates, holdings, client=None):
+def daily(market, as_of, candidates, holdings, client=None, *, replay=False):
     client = client or Client()
     end = events.local(as_of)
     day = end.tz_convert(ZONES[market]).date().isoformat()
@@ -69,12 +69,26 @@ def daily(market, as_of, candidates, holdings, client=None):
         items = items[items.as_of.map(lambda t: pd.isna(t) or events.local(t) <= end)]
     items = items.drop_duplicates(["symbol", "sleeve"], keep="last")
     start = end - pd.Timedelta(hours=72)
-    recent = events.load(market, start, end)
+    if replay:
+        with events.connect() as db:
+            recent = pd.read_sql_query(
+                """SELECT symbol,type,published_at,fields FROM raw JOIN links USING(event_id)
+                 WHERE market=? AND source!='Google RSS' AND published_at BETWEEN ? AND ?""",
+                db,
+                params=[market, start.isoformat(), end.isoformat()],
+            )
+            recent["published_at"] = pd.to_datetime(
+                recent.published_at, format="mixed", utc=True
+            ).dt.tz_convert(events.TAIPEI)
+    else:
+        recent = events.load(market, start, end)
     recent = recent[recent.published_at.between(start, end)]
     facts = fundamentals.load(market, items.symbol.tolist(), end)
     rows = []
     for r in items.to_dict("records"):
         key = dict(market=market, date=day, symbol=r["symbol"], sleeve=r["sleeve"])
+        if replay:
+            key["replay_at"] = end.isoformat()
         summary = facts[facts.symbol == r["symbol"]].groupby("kind").tail(1)
         links = recent[recent.symbol == r["symbol"]]
         payload = dict(
@@ -93,9 +107,11 @@ def daily(market, as_of, candidates, holdings, client=None):
                 **key, **answer, **client.metadata(VERSION), **payload, count=len(links)
             )
         )
+    output = pd.DataFrame(rows, columns=COLUMNS)
+    if replay:
+        return output
     path = resolve_path(f"data/review/{market}_{day}.parquet")
     path.parent.mkdir(parents=True, exist_ok=True)
-    output = pd.DataFrame(rows, columns=COLUMNS)
     output.to_parquet(path, index=False)
     memo.write(resolve_path(f"reports/events/{market}_{day}.md"), day, rows)
     return output

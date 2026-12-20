@@ -50,3 +50,11 @@ reports/events 下的 study 表依市場、規則、期間、年度與 7–8 月
 收集後執行 `python -m quant_trader.llm.extract`，數字須逐字出現在原文。以 `llm.review.daily(market,as_of,candidates,holdings)` 傳入當日候選與持股 DataFrame。提供 thesis、invalidation、horizon_days 及已知的 invalidation_status，搭配近 72 小時發布且已取得的事件與最新各類基本面。輸出 data/review/{市場}_{日期}.parquet 與 reports/events/{市場}_{日期}.md。未接入下單。
 
 intact、uncertain 對應 keep，adverse 對應 reduce，invalidated 對應 veto。缺漏、拒答、逾時、矛盾與截止日以前皆為 unavailable／keep，排除績效比較。只用截止日之後的樣本，按模型版本與提示分開，以相同進出時點比較 veto、reduce 與 keep 的後續扣費報酬。未成交的否決案保留假設入場價格以免選擇偏差。
+
+## A4 每月底樣本外評估
+
+每月底收盤後在專案根目錄執行 `python -m research.events.forward`，重算 reports/events/forward.csv。E4 將符合條款與 8-K item 去重後，按發布時間做 5/20/60 交易日確定性研究，沿用 A2 的分期與資格判斷。無行情時只報事件數。
+
+模型結果僅限所屬市場日期晚於 cutoff。歷史萃取以發布日回播，前瞻採發布、首次取得、完成推論三者最晚者，超過 72 小時不列為前瞻。複核按完成時間。取訊號日後第一個交易日開盤至第 20 日收盤扣費報酬，按出場月歸檔，排除尚未結束的當地交易日。依市場、回播或前瞻、任務、事件類型或策略、方向或判斷、模型、版本、量化、提示版本及截止日分組。count 計代號觀測，distinct_events 累計去重，同一文件涉及多檔只計一次。至少 20 個獨立事件且首尾相隔 6 個月才標示 sample_ready，永不自動放寬權限。空表代表尚無可評估樣本。
+
+歷史複核傳入同一日當時已知的候選、持股與 `replay=True`，僅按發布時間讀取近 72 小時公告原文，不回填 RSS，不寫每日複核檔或持股備忘。推論另留稽核紀錄，在月報中與即時複核隔離。
