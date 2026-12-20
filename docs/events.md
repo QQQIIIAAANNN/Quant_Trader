@@ -72,3 +72,11 @@ intact、uncertain 對應 keep，adverse 對應 reduce，invalidated 對應 veto
 `scripts/events.bat` 收集後會在台北月底及次月 1 日執行 `python -m research.events.forward --month-end`。此模式只讀本機資料更新影子月報，不執行策略選拔或寫候選。工作排程器仍需在存放資料的電腦啟用。
 
 收盤後候選與當日持股就緒時，另執行 `python -m quant_trader.llm.review US --snapshot 帳戶快照.json`（台股用 TW）。只讀取指定市場當日的六類候選及 JSON 的 positions，未指定快照只複核候選，快照末日不符即停止。加 `--replay-at 2025-12-01T17:00:00-05:00` 做歷史複核，不覆寫即時檔案。
+
+## 2026-12-20 驗收紀錄
+
+- 核心池 101 檔美股均有 SEC 文件。依 accession 去重後，8-K 28,256 份、8-K/A 525 份，最早為台北 2007-01-04 03:15:04。全部有非空 item。展開代碼與代號後共 54,381 筆，含同文件多代碼或多股別，不代表獨立樣本數。
+- 101 檔 Companyfacts 合計 6,428 筆申報版本，最早可用日 2009-05-08。抽查 2007 至 2026 的十個截止點，沒有讀到較晚版本。XOM 僅兩筆，不能據此推定全期涵蓋。尚無核對過的拆股帳本。
+- 台股重訊快照共 8 筆（含 1 筆法說），最早為 2026-12-19，核心池對應 1 筆條款事件。歷史查詢受阻。Google RSS 最早為 2026-12-13，不回填到舊訊號。
+- 本工作區缺 301 檔行情快照，E1–E4 均未取得實際樣本外績效或入選資格。forward.csv 無已實現分組，不推論複核效果。未將任何事件策略或模型判斷啟用於模擬盤。
+- `python -m pytest -q tests research` 在 4d8a0c6 通過 208 項，另有一項 anyio 引用 pytest 舊型別的警告。已用固定測例實際串接候選發布、讀取、run_sleeve 失效出場與 read_reviews，未連接使用者的本機模型。
