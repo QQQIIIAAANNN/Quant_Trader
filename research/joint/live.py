@@ -14,6 +14,7 @@ from research.joint.chips import DATASET, MARGIN, ROOT, TOTAL, download, path
 from research.joint.inputs import H, OUT, flow_features, inputs
 from research.joint.network import predict
 from research.joint.run import restore
+from research.joint.technical import DEST, SETTINGS
 
 
 def read_flow(dataset, symbol, calendar):
@@ -40,8 +41,8 @@ def probability(values):
 
 
 @lru_cache(maxsize=4)
-def market_context(market, day, version):
-    net, params = restore()
+def market_context(market, day, version, technical=False):
+    net, params = restore(DEST, technical=SETTINGS) if technical else restore()
     cfg = CFG["markets"][market]
     idx = benchmark(cfg["index"], market, day)
     second = benchmark(cfg["secondary"], market, day) if "secondary" in cfg else None
@@ -52,11 +53,12 @@ def market_context(market, day, version):
     return net, params, idx, second, total, state, probability(scores)
 
 
-def forecast(symbol, market, history, day):
+def forecast(symbol, market, history, day, *, technical=False):
     if day < pd.Timestamp(CFG["holdout"]):
         raise ValueError("早於共用權重鎖定日")
-    version = json.loads((OUT / "lock.json").read_text(encoding="utf-8"))["sha256"]
-    net, params, idx, second, total, state, market_p = market_context(market, day, version)
+    directory = DEST if technical else OUT
+    version = json.loads((directory / "lock.json").read_text(encoding="utf-8"))["sha256"]
+    net, params, idx, second, total, state, market_p = market_context(market, day, version, technical)
     bars = clean(history.loc[:day], market).tail(260)
     local = None
     sources = []
@@ -73,11 +75,10 @@ def forecast(symbol, market, history, day):
                 neutral=[h for h, a in zip(H, params["shrink"]) if a == 0])
 
 
-def watchlist(market, day):
+def watchlist(market, day, *, technical=False):
     """按當地收盤輸出研究排名。非月末或股票缺漏時不輸出調倉清單。"""
     from quant_trader.models import Market
     from research.indexed.encode import series
-    from research.joint.monthly import LIMIT
     from research.kronos.chart import calendar, closed_day, load_quotes
 
     venue = Market(market)
@@ -92,12 +93,22 @@ def watchlist(market, day):
             bars = series(symbol, market)
         else:
             bars = load_quotes(symbol, day)
-        item = forecast(symbol, market, bars, day)
+        item = forecast(symbol, market, bars, day, technical=technical)
+        if technical:
+            rows.append(dict(symbol=symbol, day=day.date(), score=item["rank"], model=item["model"],
+                             flows=" ".join(item["sources"]), prior_only=" ".join(map(str, item["neutral"])),
+                             **{"stock_up"+h: v for h, v in item["joint"].items()},
+                             **{"index_up"+h: v for h, v in item["benchmark"].items()}))
+            continue
         rows.append(dict(symbol=symbol, day=day.date(), month_end=month_end, score=item["rank"],
                          stock_up=item["joint"][str(CFG["primary"])],
                          index_up=item["benchmark"][str(CFG["primary"])],
                          flows=" ".join(item["sources"]), model=item["model"]))
     table = pd.DataFrame(rows).sort_values(["score", "symbol"], ascending=[False, True]).reset_index(drop=True)
+    if technical:
+        table["percentile"] = table.score.rank(pct=True)
+        return table
+    from research.joint.monthly import LIMIT
     table["selected"] = (table.index < LIMIT) & month_end
     return table
 
@@ -110,9 +121,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--market", choices=["TW", "US"], required=True)
     parser.add_argument("--as-of", type=pd.Timestamp)
+    parser.add_argument("--technical-only", action="store_true", help="只輸出收盤技術指標和機率")
     args = parser.parse_args()
     date = args.as_of or closed_day(Market(args.market), pd.Timestamp.now(tz="UTC"))
-    ranking = watchlist(args.market, date)
-    target = OUT / f"{args.market}_{date.date()}.csv"
+    ranking = watchlist(args.market, date, technical=args.technical_only)
+    target = (DEST if args.technical_only else OUT) / f"{args.market}_{date.date()}.csv"
     ranking.to_csv(target, index=False)
     print(target)

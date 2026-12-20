@@ -75,12 +75,13 @@ def train():
     (OUT / "lock.json").write_text(json.dumps(lock, indent=2), encoding="utf-8")
 
 
-def restore():
-    lock = json.loads((OUT / "lock.json").read_text(encoding="utf-8"))
-    if digest(CHECKPOINT) != lock["sha256"]:
+def restore(directory=OUT, *, technical=None):
+    checkpoint = directory / "joint.pt"
+    lock = json.loads((directory / "lock.json").read_text(encoding="utf-8"))
+    if digest(checkpoint) != lock["sha256"]:
         raise ValueError("共用模型版本不符")
-    saved = torch.load(CHECKPOINT, map_location="cpu", weights_only=True)
-    if saved["base"] != CFG or saved["spec"] != SPEC:
+    saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    if saved.get("technical") != technical or saved["base"] != CFG or saved["spec"] != SPEC:
         raise ValueError("共用模型設定不符")
     state = saved["weights"]
     norm = state["kronos.norm"]

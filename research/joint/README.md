@@ -52,3 +52,29 @@ python -m pytest -q tests research
 | stability.csv | 每個完整持有期配對比較，另列重疊 12 期視窗及去掉最有利兩期的敏感度。 |
 | predictions.csv、latest.csv | 最後一年逐日回放與末日研究快照。rank_full 為個股 20 日排序分數，full 為當期方向機率。 |
 | direction.csv | 全部、法人齊全、法人和融資券皆齊全的配對樣本。歷史驗證保留未縮減值，測試使用校準後值。 |
+
+## 收盤技術預測（獨立驗收）
+
+保留月調倉版，另將單一共用模型以收盤標籤重新訓練。新輸出只包含指標、分數和方向機率，無選股門檻、下單或持倉控制。模型與產物位於 `reports/joint_technical/technical/`。解壓這輪輸出後，可直接開啟該目錄的 `index.html`。
+
+```powershell
+python -m research.joint.live --market TW --technical-only
+python -m research.joint.live --market US --technical-only
+```
+
+日期可加 `--as-of 2026-12-18`。推論需原始 Kronos 與行情環境，讀取新目錄的 joint.pt 和 lock.json。score 是 20 日相對強弱分數，percentile 是同日同市場的分數百分位，兩者均不可解讀為上漲機率。stock_up 與 index_up 後方數字代表交易日數。prior_only 是完全退回歷史上漲率的期限。flows 僅標示當日可用資料，實際保留量見 weights.csv。輸出無 selected 欄位。
+
+### 重現本輪實驗
+
+先完成上方 indexed 編碼、籌碼快取與原版 train、test，保留其 validation.parquet 和 test.parquet 供同日原版比較。使用相同快照與環境，設 OMP_NUM_THREADS=1。
+
+```powershell
+python -m research.joint.technical train
+python -m research.joint.technical test
+python -m research.joint.accuracy
+```
+
+- train 只用保留期之前的資料。每段先用更早已到期的預測擬合權重，再把該段預測記錄加入下一段訓練。沒有歷史的第一段只保留基礎分數，方向退回各類樣本的歷史比例。日期與樣本數見 weights.csv。
+- 附加指標分成十組。每組對排名 logit 的貢獻等於全欄位與遮掉該組後的 logit 差。使用 sigmoid 中點的線性近似，把每日各股貢獻與目標百分位減去同日均值，按折、市場、日期依序等權。以有界嶺迴歸最小化排名百分位平方誤差，懲罰項按組內變異縮放，保留比例限於 0 到 1。保留量直接乘入同一輸出層的排名列，無額外推論模型。絕對漲跌使用原方向頭，按期限獨立校準。
+- test 用鎖定檔重播最近一年。unscaled.npy 只保存未調權排名列供對照，正式推論不讀。兩段檔案的 rank_full 同為收盤標籤未調權分數，rank_base 為同一權重關閉額外特徵的分數，strength 為調權後分數，probability 為校準方向。未到期列不納入評分。
+- accuracy 核對同日同檔標籤，輸出每日排名相關 daily.csv、分段 accuracy.csv、方向 direction.csv 及離線報告。weak、firm 按預測日已知的大盤過去 20 日漲跌分組，down 按未來 20 日實際下跌事後診斷。同期日資料高度重疊，配對差區間僅描述本次樣本，不涵蓋選股及反覆實驗的偏差。

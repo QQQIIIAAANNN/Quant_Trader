@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kronos-base ｜ 技術預測驗證</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5f6;color:#193346;font:15px/1.65 system-ui,sans-serif;margin:0;font-variant-numeric:tabular-nums}main{max-width:1080px;margin:auto;padding:22px 16px}header{background:#102b40;color:white;padding:28px;border-radius:15px}header b{letter-spacing:2px;color:#6fdbc5;font-size:12px}h1{margin:6px 0;font-size:clamp(23px,4vw,34px)}h2{font-size:19px;margin:0 0 6px}p{margin:6px 0 12px}header p{color:#c1d5e4}nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 0}select{background:#fff;color:#143247;padding:8px;border:0;border-radius:6px;font:inherit;font-weight:600}section{background:white;border:1px solid #dae3e7;border-radius:12px;padding:20px;margin:14px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.grid section{margin:0}.muted,small{color:#536975;font-size:14px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{text-align:right;padding:8px;border-bottom:1px solid #e3eaee}th{font-size:13px;font-weight:500;color:#566e81;background:#f6f9fb}th:first-child,td:first-child{text-align:left}strong,td:last-child{color:#007965;font-weight:650}.signal{color:#8d5418;background:#fff6e8;padding:12px 16px;border-radius:8px;margin-top:14px}#weights{display:grid;grid-template-columns:1fr 1fr;gap:10px 24px}.bar{display:grid;grid-template-columns:82px 1fr 56px;align-items:center;gap:8px}.bar div{background:#edf2f6;border-radius:6px;overflow:hidden}.bar i{display:block;background:#0c877b;height:9px}.bar span{text-align:right}.big{font-size:30px;font-weight:650;letter-spacing:-1px}footer{padding:0 8px} @media(max-width:750px){.grid,#weights{grid-template-columns:1fr}section,header{padding:15px}main{padding:10px}.grid{gap:12px}th,td{padding:7px;font-size:13px}}
+@media(max-width:550px){
+ .comparison tr{display:grid;grid-template-columns:1.3fr 1fr 1fr}
+ .comparison td,.comparison th{font-size:12px;padding:6px 2px}
+ .comparison th:last-child{display:none}
+ .comparison td{border:0}
+ .comparison td:last-child{grid-column:1 / -1;text-align:left;border-bottom:1px solid #e3eaee;padding:1px 2px 7px}
+ .comparison tr:not(:last-child) td:last-child:before{content:"95% 區間　"}
+ .comparison tr:last-child td:last-child{display:none}
+ .comparison tr:last-child td{font-weight:bold;color:#007965}
+ #dates{font-size:12px}
+}
+</style>
+<main>
+<header><b>KRONOS-BASE　 /　 TECHNICAL RESEARCH</b>
+<h1>20 日技術強弱與方向驗證</h1>
+<p>單一模型　·　台股、美股各 24 檔　·　收盤到收盤　·　截至 2026-12-18</p>
+<nav><select id="market" aria-label="市場"><option value="TW">台股</option><option value="US">美股</option></select>
+<select id="phase" aria-label="期間"><option value="validation">前 19 年 · 逐段驗證</option><option value="test">最近 1 年 · 保留測試</option></select></nav>
+</header>
+<section><h2>強弱排序有變準嗎？</h2>
+<p class="muted" id="dates"></p>
+<div class="scroll"><table class="comparison"><thead><tr><th>20 日排名</th><th>平均 Rank IC</th><th>調權版減該版</th><th>差值 95% 區間</th></tr></thead><tbody id="models"></tbody></table></div>
+<div class="signal" id="reading"></div>
+<p class="muted">每日比較預測名次和 20 個交易日後的實際漲幅名次，取 Spearman 相關的平均值。越接近 1 越一致，接近 0 表示排序關係弱。每日至少 8 檔，每日等權。以 60 日為區塊，配對重抽 2,000 次，降低預測期間重疊的影響。</p>
+</section>
+<div class="grid">
+<section><h2>大盤環境與排名</h2><p class="muted">前兩列用預測當下可見的指數走勢分組。末列只供事後檢查。</p>
+<div class="scroll"><table><thead><tr><th>指數 20 日</th><th>天數</th><th>原版</th><th>調權版</th></tr></thead><tbody id="regime"></tbody></table></div>
+<p class="muted" id="folds"></p></section>
+<section><h2>漲跌機率準確度</h2><p class="muted">Brier 誤差越低越好。基準採用當時訓練資料的上漲比例。</p>
+<div class="scroll"><table><thead><tr><th>預測對象</th><th>基準</th><th>模型</th><th>命中率</th></tr></thead><tbody id="direction"></tbody></table></div>
+<p class="muted" id="hit"></p></section>
+</div>
+<section><h2>附加特徵在排名中的保留比例</h2>
+<p class="muted">每組乘回原本的係數，比例不必加總為 100%。0% 表示本期未採用該組的額外排名訊號。基礎量價、大盤與方向輸出另計。</p>
+<p><select id="fold" aria-label="權重生效日期" style="border:1px solid #cfdbdf"></select></p>
+<div id="weights"></div><p id="prob" class="muted"></p></section>
+<section><h2>各年代的 20 日排名</h2><p class="muted">下表固定顯示五段歷史與測試年。每一段只使用開始日前已到期的結果，第一段從基礎量價與大盤開始。</p>
+<div class="scroll"><table><thead><tr><th>起始日</th><th>天數</th><th>原版</th><th>量價＋大盤</th><th>未調權</th><th>調權版</th></tr></thead><tbody id="epochs"></tbody></table></div></section>
+<footer class="muted">歷史成分以現有名單回推，含存活者偏差，早期行情可能與預訓練重疊。最近一年未用於本輪擬合，先前研究已檢視此期間。僅輸出技術參考，不含下單、交易時點、基本面或消息面。</footer>
+</main>
+<script>
+const data=__PAYLOAD__;
+const el=id=>document.getElementById(id), fmt=x=>x.toFixed(5), pct=x=>(x*100).toFixed(1)+'%';
+function table(id,rows){el(id).innerHTML=rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}
+const labels={bb:'布林通道',volume:'額外量能',kd:'KD',credit:'融資融券',ma:'移動平均',rsi:'RSI',adx:'ADX / DI',foreign:'外資',trust:'投信',dealer:'自營商'};
+function weights(){
+ const w=data.weights[+el('fold').value];
+ el('weights').innerHTML=Object.entries(labels).map(([k,name])=>'<div class="bar">'+name+'<div><i style="width:'+pct(w[k])+'"></i></div><span>'+pct(w[k])+'</span></div>').join('');
+ el('prob').textContent='方向機率另行校準。5、20、60 日分別保留 '+[w.p5,w.p20,w.p60].map(pct).join('、')+' 的模型訊號，其餘採當時歷史上漲率。兩地共用係數，美股無台股籌碼輸入。';
+}
+function render(){
+ const m=el('market').value, ph=el('phase').value, test=ph==='test';
+ const all=data.accuracy.filter(r=>r.market===m), s=all.filter(r=>r.phase===ph), row=k=>s.find(r=>r.period===k), a=row('all');
+ el('dates').textContent=(test?'2025-12-19 至 2026-12-18':'2006-12-19 至 2025-12-18')+'　·　'+a.days+' 個已到期的預測日';
+ table('models',[['原版 · 開盤目標','legacy'],['基礎量價＋大盤','rank_base'],['收盤目標 · 未調權','rank_full'],['收盤目標 · 調權版','strength']].map(([name,k])=>[name,fmt(a[k]),k==='strength'?'—':fmt(a['delta_'+k]),k==='strength'?'—':fmt(a['lo_'+k])+' 至 '+fmt(a['hi_'+k])]));
+ el('reading').textContent=a.lo_legacy>0?'本期間的配對差值區間高於零，仍需前瞻驗證。':a.hi_legacy<0?'本期間調權版低於原版。':'與原版相比，差值區間涵蓋零，尚無法確認調權後穩定勝出。';
+ table('regime',[['前期下跌','weak'],['前期持平或上漲','firm'],['事後下跌','down']].map(([name,k])=>{let r=row(k);return r?[name,r.days,fmt(r.legacy),fmt(r.strength)]:[name,0,'—','—']}));
+ const epochs=all.filter(r=>/^\d/.test(r.period));
+ table('epochs',epochs.map(r=>[r.period,r.days,...[r.legacy,r.rank_base,r.rank_full,r.strength].map(fmt)]));
+ const folds=epochs.filter(r=>r.phase==='validation');
+ el('folds').textContent='五段歷史中，調權版有 '+folds.filter(r=>r.strength>r.legacy).length+' 段高於原版。';
+ const ds=data.direction.filter(r=>r.market===m&&r.phase===ph);
+ table('direction',ds.map(r=>[(r.role==='stock'?'個股':'大盤')+' '+r.horizon+' 日',fmt(r.prior),fmt(r.brier),pct(r.hit)]));
+ const p=ds.find(r=>r.horizon===20&&r.role==='stock');
+ el('hit').textContent='個股 20 日若一律預測上漲，命中率為 '+pct(p.up)+'。';
+ el('fold').value=test?data.weights.length-1:data.weights.length-2;weights();
+}
+el('fold').innerHTML=data.weights.map((w,i)=>'<option value="'+i+'">'+w.start+' 生效'+(i===data.weights.length-1?' · 保留測試':'')+'</option>').join('');
+el('phase').onchange=el('market').onchange=render;el('fold').onchange=weights;render();
+</script></html>
