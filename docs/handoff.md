@@ -1,6 +1,6 @@
 # 工作交接
 
-給接手的 agent（Codex）。先讀本文件，再依需要讀 [strategy.md](strategy.md)、[tasks.md](tasks.md) 與各項回測報告。
+給接手的 agent（Codex）。**2026-12-20 起以 [architecture.md](architecture.md) 為準**：事件、價值、動能三策略加 LLM 複核，分工見 [spec_event.md](spec_event.md)、[spec_portfolio.md](spec_portfolio.md)。本文件第 4 節的 H1～H4 已由新 spec 取代，只留作歷史紀錄。
 
 ## 1. 專案現況
 
