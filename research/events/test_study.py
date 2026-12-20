@@ -118,3 +118,28 @@ def test_sleeve_roundtrip(tmp_path, monkeypatch):
     assert len(list(tmp_path.glob("E1/*"))) == len(days)
     result = run_sleeve(files.read_events("TW", "E1", days[0], days[-1], tmp_path), cfg)
     assert result.fills[-1]["reason"] == "rev_yoy_neg"
+
+
+def test_v1_daily_before_open():
+    from research.events.daily import build, current_window
+
+    dates = pd.date_range("2024-10-01", periods=14, freq="ME")
+    stamps = (
+        dates + pd.Timedelta(days=10, hours=23, minutes=59, seconds=59)
+    ).tz_localize("Asia/Taipei")
+    rows = pd.DataFrame(
+        dict(
+            kind="MonthRevenue",
+            period=dates,
+            symbol="X",
+            available_at=stamps,
+            source_id=range(14),
+            revenue=[100] * 13 + [105],
+        )
+    )
+    assert build(rows, "2025-12-10 18:00").empty
+    result = build(rows, "2025-12-11 06:30")
+    assert result.iloc[0].thesis == "E1_positive" and result.iloc[0].horizon_days == 5
+    assert result.iloc[0].date == pd.Timestamp("2025-12-10")
+    with pytest.raises(ValueError):
+        current_window("2025-12-11 09:00")
