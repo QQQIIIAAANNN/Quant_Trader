@@ -1,4 +1,4 @@
-"""歷史事件研究。只使用已有行情快取，未調用交易引擎。"""
+"""歷史事件研究。只使用已有行情快取，通過研究篩選再執行單策略回測。"""
 
 import pandas as pd
 from quant_trader.backtest.costs import trade_cost
@@ -125,7 +125,7 @@ def select(table):
 
 def signals(market, prices):
     for s, p in prices.items():
-        frame = fundamentals.load(market, [s], "2025-12-19")
+        frame = fundamentals.load(market, [s], "2026-12-01 13:00")
         for kind, rows in frame.groupby("kind"):
             if kind == "MonthRevenue":
                 yield from revenue(rows)
@@ -138,7 +138,7 @@ def signals(market, prices):
 def evaluate(rows, table, cfg, folder):
     from quant_trader.backtest.sleeve import run_sleeve
     from quant_trader.backtest.core import PERIODS
-    from quant_trader.strategy.event import candidates, write_candidates
+    from quant_trader.strategy.event import candidates, reversals, write_candidates
     import json
 
     market = cfg["market"]
@@ -146,17 +146,26 @@ def evaluate(rows, table, cfg, folder):
     selected["sleeve"] = selected.rule.str[:2]
     for sleeve, choices in selected.groupby("sleeve"):
         # 同一袖套只選一組規則，避免用樣本外績效挑選同日競爭訊號。
-        rule = choices.iloc[0]
-        if rule.rule == "E3_pre":
-            # 引擎到期於下一開盤出場，會跨除息日，不能冒充前日收盤。
+        eligible = choices[choices.rule != "E3_pre"]
+        if eligible.empty:
             continue
+        rule = eligible.iloc[0]
         accepted = [
             r
             for r in rows
             if (r["rule"], r["days"], r["season"])
             == (rule.rule, rule.days, rule.season)
         ]
-        frame = candidates(accepted, market, cfg["calendar"])
+        exits = list(
+            reversals(
+                market,
+                {r["symbol"] for r in accepted},
+                rule.rule,
+                rule.days,
+                "2026-12-01 13:00",
+            )
+        )
+        frame = candidates(exits + accepted, market, cfg["calendar"])
         scores = {
             k: run_sleeve(frame, dict(cfg, period=v, sleeve=sleeve)).metrics
             for k, v in PERIODS.items()
@@ -164,7 +173,7 @@ def evaluate(rows, table, cfg, folder):
         (folder / f"{market}_{sleeve}.json").write_text(
             json.dumps(scores, default=str), encoding="utf-8"
         )
-        write_candidates(frame, scores["IS"], scores["OOS"])
+        write_candidates(frame, scores["IS"], scores["OOS"], cfg["calendar"])
 
 
 def main():

@@ -1,7 +1,7 @@
 """只產生事件訊號。績效未驗收時禁止輸出交易候選。"""
 
 import pandas as pd
-from quant_trader.config import resolve_path
+from quant_trader.strategy.candidates import publish
 
 COLUMNS = "date market symbol sleeve action conviction horizon_days thesis invalidation source_ids as_of".split()
 ZONES = {"TW": "Asia/Taipei", "US": "America/New_York"}
@@ -26,7 +26,7 @@ def signal(row, rule, horizons, stamp=None):
         )
 
 
-def revenue(frame):
+def revenue(frame, *, exits=False):
     history = {}
     for r in frame.sort_values("available_at").itertuples():
         p = r.period.to_period("M")
@@ -34,12 +34,16 @@ def revenue(frame):
             continue
         history[p] = r.revenue
 
-        def yoy(i):
+        def yoy(i, p=p):
             base = history.get(p - i - 12)
             return history[p - i] / base - 1 if base and p - i in history else None
 
         current = yoy(0)
         prior = [yoy(i) for i in (1, 2, 3)]
+        if exits:
+            if current is not None and current < 0:
+                yield from signal(r, "E1_reverse", [1])
+            continue
         if current is not None:
             if None not in prior and current > sum(prior) / 3:
                 yield from signal(r, "E1_accel", [5, 20, 60])
@@ -50,7 +54,7 @@ def revenue(frame):
             yield from signal(r, "E1_high", [5, 20, 60])
 
 
-def earnings(frame, market):
+def earnings(frame, market, *, exits=False):
     eps = {}
     for r in frame.sort_values("available_at").itertuples():
         if market == "US" and not getattr(r, "split_verified", False):
@@ -71,6 +75,10 @@ def earnings(frame, market):
         if len(prior) < 4:
             continue
         scale = pd.Series(prior).std()
+        if exits:
+            if scale > 0 and value <= eps[q - 4]:
+                yield from signal(r, "E2_reverse", [1])
+            continue
         if scale > 0 and (value - eps[q - 4]) / scale >= 1:
             yield from signal(r, "E2_sue", [20, 40, 60])
 
@@ -92,9 +100,10 @@ def dividends(frame, prices):
         announced = getattr(r, "announced_at", None)
         if pd.notna(announced):
             for n in (5, 10, 20):
-                if ex > n and pd.Timestamp(announced) <= closing(
-                    calendar[ex - n - 1], "TW"
-                ):
+                when = pd.Timestamp(announced)
+                if when.tzinfo is None:
+                    when = when.tz_localize(ZONES["TW"])
+                if ex > n and when <= closing(calendar[ex - n - 1], "TW"):
                     yield dict(
                         symbol=r.symbol,
                         rule="E3_pre",
@@ -133,7 +142,7 @@ def candidates(rows, market, calendar):
                 market,
                 r["symbol"],
                 sleeve,
-                "enter",
+                r.get("action", "enter"),
                 1.0,
                 r["days"],
                 r["rule"],
@@ -147,10 +156,26 @@ def candidates(rows, market, calendar):
     )
 
 
-def write_candidates(frame, ins, out):
-    if not qualifies(ins, out):
+def reversals(market, symbols, rule, horizon, end):
+    from quant_trader.data.fundamentals import load
+
+    if rule[:2] not in {"E1", "E2"}:
         return
-    for (sleeve, market, day), group in frame.groupby(["sleeve", "market", "date"]):
-        path = resolve_path(f"data/candidates/{sleeve}/{market}_{day.date()}.parquet")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        group.to_parquet(path, index=False)
+    for symbol in symbols:
+        history = load(market, [symbol], end)
+        if rule.startswith("E1"):
+            rows = revenue(history[history.kind == "MonthRevenue"], exits=True)
+        else:
+            rows = earnings(
+                history[history.kind.isin(["SEC", "FinancialStatements"])],
+                market,
+                exits=True,
+            )
+        for row in rows:
+            yield dict(row, action="exit", days=horizon, rule=rule)
+
+
+def write_candidates(frame, ins, out, calendar):
+    if frame.empty or not qualifies(ins, out):
+        return
+    publish(frame, frame.market.iloc[0], frame.sleeve.iloc[0], calendar)

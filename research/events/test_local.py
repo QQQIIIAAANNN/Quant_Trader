@@ -91,3 +91,20 @@ def test_facts():
     for _ in range(2):
         assert extract(client, "ok", "profit 123")["quantization"] == "Q4"
     assert len(calls) == 3
+
+
+def test_review_consumer(tmp_path):
+    from quant_trader.portfolio import read_reviews
+
+    fake = Client(
+        CFG,
+        lambda body: '{"verdict":"veto","reason_code":"invalidated","confidence":0.8}',
+    )
+    rows = pd.DataFrame(
+        [dict(KEY, thesis="test", invalidation="reversal", horizon_days=5)]
+    )
+    review.daily("US", "2025-01-01T22:00Z", rows, pd.DataFrame(), fake)
+    days = pd.DatetimeIndex(["2025-01-01"])
+    assert read_reviews("US", days, CFG["cutoff"], tmp_path / "data/review")[
+        days[0]
+    ] == {"M/X": "veto"}

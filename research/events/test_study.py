@@ -81,3 +81,40 @@ def test_earnings():
     )
     assert len(list(earnings(rows, "TW"))) == 3
     assert not list(earnings(rows, "US"))
+
+
+def test_sleeve_roundtrip(tmp_path, monkeypatch):
+    from quant_trader.backtest.core import settings
+    from quant_trader.backtest.sleeve import run_sleeve
+    from quant_trader.strategy import candidates as files
+    from quant_trader.strategy.event import write_candidates
+
+    days = pd.bdate_range("2010-01-04", periods=6)
+    bars = pd.DataFrame(
+        dict(open=100.0, close=100.0, atr=2.0, volume=100.0), index=days
+    )
+    cfg = dict(
+        settings(),
+        market="TW",
+        calendar=days,
+        period=(days[0], days[-1]),
+        bars={"X": bars},
+        sectors={"X": "a"},
+        regimes=pd.Series("RISK_ON", index=days),
+    )
+    entry = dict(
+        symbol="X",
+        rule="E1_high",
+        days=20,
+        stamp=days[0].tz_localize("Asia/Taipei") + pd.Timedelta(hours=23),
+        source_id="abc",
+    )
+    exit_row = dict(entry, stamp=entry["stamp"] + pd.Timedelta(days=1), action="exit")
+    frame = candidates([entry, exit_row], "TW", days)
+    monkeypatch.setattr(files, "resolve_path", lambda _: tmp_path)
+    write_candidates(frame, {"sharpe": 1}, {"sharpe": 0.5, "cagr": 0.01}, days)
+    assert not list(tmp_path.glob("E1/*"))
+    write_candidates(frame, {"sharpe": 1}, {"sharpe": 0.7, "cagr": 0.01}, days)
+    assert len(list(tmp_path.glob("E1/*"))) == len(days)
+    result = run_sleeve(files.read_events("TW", "E1", days[0], days[-1], tmp_path), cfg)
+    assert result.fills[-1]["reason"] == "rev_yoy_neg"
