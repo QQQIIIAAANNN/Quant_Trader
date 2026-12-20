@@ -1,0 +1,93 @@
+import json
+import pandas as pd
+import pytest
+from quant_trader.data import events
+from quant_trader.llm.client import Client
+from quant_trader.llm.extract import extract
+from quant_trader.llm import review
+
+CFG = dict(
+    model="fake", version="a", quantization="Q4", cutoff="2024-01-01", max_concurrency=1
+)
+KEY = dict(date="2025-01-01", symbol="X", sleeve="M", market="US")
+
+
+@pytest.fixture(autouse=True)
+def scratch(monkeypatch, tmp_path):
+    monkeypatch.setattr(events, "DB", tmp_path / "test.db")
+    monkeypatch.setattr(review, "resolve_path", lambda name: tmp_path / name)
+
+
+@pytest.mark.parametrize(
+    "reply,n",
+    [
+        ("bad", 2),
+        ("{}", 2),
+        ('{"verdict":"veto","reason_code":"intact","confidence":1}', 2),
+        (TimeoutError, 1),
+    ],
+)
+def test_fail_open(reply, n):
+    calls = []
+
+    def fake(body):
+        calls.append(body)
+        if reply is TimeoutError:
+            raise TimeoutError()
+        return reply
+
+    client = Client(CFG, fake)
+    for _ in range(2):
+        assert review.judge(client, KEY, {})["verdict"] == "keep"
+    assert len(calls) == n
+
+
+def test_cutoff_and_retry():
+    calls = []
+
+    def fake(body):
+        assert body["temperature"] == 0 and "tools" not in body
+        calls.append(body)
+        return (
+            "bad"
+            if len(calls) == 1
+            else json.dumps(
+                dict(verdict="reduce", reason_code="adverse", confidence=0.7)
+            )
+        )
+
+    client = Client(CFG, fake)
+    assert review.judge(client, dict(KEY, date="2024-01-01"), {})["verdict"] == "keep"
+    row = pd.DataFrame(
+        [dict(KEY, thesis="test", invalidation="reversal", horizon_days=5)]
+    )
+    for _ in range(2):
+        result = review.daily("US", "2025-01-01T22:00Z", row, row, client)
+        assert (
+            result.columns.tolist() == review.COLUMNS
+            and result.verdict.tolist() == ["reduce"]
+        )
+    assert len(calls) == 2
+
+
+def test_facts():
+    calls = []
+
+    def fake(body):
+        calls.append(body)
+        return json.dumps(
+            dict(
+                type="earnings",
+                symbols=["X"],
+                direction="up",
+                guidance="unknown",
+                numbers=["123"],
+                confidence=0.8,
+            )
+        )
+
+    client = Client(CFG, fake)
+    assert extract(client, "bad", "profit 456") is None
+    for _ in range(2):
+        assert extract(client, "ok", "profit 123")["quantization"] == "Q4"
+    assert len(calls) == 3

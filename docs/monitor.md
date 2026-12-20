@@ -21,15 +21,7 @@ python -m quant_trader.cli monitor --news-only --days 3
 
 ## 選用本機語言模型
 
-標題經規則篩選後，可用 Qwen2.5-1.5B-Instruct 判斷事件重要性、主要產業、方向及有效期限。權重約 3 GB，CPU 執行另需記憶體。先安裝符合平台的 PyTorch，再於虛擬環境執行以下指令。
-
-```bash
-python -m pip install -e ".[news]"
-python -c "from huggingface_hub import snapshot_download as download; from quant_trader.monitor.language import MODEL, REVISION; download(MODEL, revision=REVISION, local_dir='../news_weights', allow_patterns=['*.safetensors','*.json','*.txt'])"
-python -m quant_trader.cli monitor --model-dir ../news_weights
-```
-
-排程可設定環境變數 `NEWS_MODEL_DIR` 為權重絕對路徑。未提供時用規則並保留既有判讀。模型無法載入時報表列出異常。推論逐欄比較受限選項的首個 token，不產生自由文字或真偽判定。相同標題、發布日及來源類型合併，同版本保留第一次判讀，模型規則升版後重判會記下新的判讀時間。不同標題報導相同事件仍可能重複，不能把則數當成獨立事件數。
+`--model-dir local` 只作啟用旗標，設定見 [事件說明](events.md)。模型連線失敗時保留規則結果。
 
 ## 事件的可用時間
 
@@ -50,7 +42,7 @@ python -m quant_trader.cli monitor --model-dir ../news_weights
 
 ## 連線網域
 
-`openapi.twse.com.tw`、`www.tpex.org.tw`、`www.federalreserve.gov`、`www.whitehouse.gov`、`www.cbc.gov.tw`、`www.nta.gov.tw`、`nvidianews.nvidia.com`、`ir.amd.com`、`data.sec.gov`、`feeds.feedburner.com` 及其 RSS 重新導向主機。選用模型下載另需 Hugging Face 與其 CDN。
+`openapi.twse.com.tw`、`www.tpex.org.tw`、`www.federalreserve.gov`、`www.whitehouse.gov`、`www.cbc.gov.tw`、`www.nta.gov.tw`、`nvidianews.nvidia.com`、`ir.amd.com`、`data.sec.gov`、`feeds.feedburner.com` 及其 RSS 重新導向主機。
 
 ## 事件實際報酬
 

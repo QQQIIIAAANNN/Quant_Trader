@@ -12,7 +12,7 @@
 
 使用 `python -m quant_trader.data.events --backfill` 依 config/events.yaml 從 2007 年開始遍歷 SEC 歷史分頁，最早日受公司上市與申報涵蓋期間限制。Google RSS 無歷史回補。上市櫃即時來源只保證當次快照。mops.twse.com.tw 歷史查詢實測回傳安全性拒絕頁，無法確認最早日。可加 `--mops 檔名.csv` 匯入公開資訊觀測站歷史資料，UTF-8，欄位為來源（上市重訊或上櫃重訊）、公司代號、發言日期（民國七碼）、發言時間（HHMMSS）、主旨、符合條款、說明。需檢查樣本是否涵蓋模型截止日前一個月。
 
-`data/events/archive.sqlite` 的 raw 保留首次原文，links 記錄市場與代號，facts 存萃取時間及 JSON，calls 存模型、費用預留及錯誤。重訊以代號、發言時間與主旨識別。時間統一為台北時間，無時區輸入視為台北時間。`data.events.load(market,start,end)` 依首次觀測時間閉區間讀取，回傳 event_id、type、symbol、published_at、first_seen_at、source、fields。fields 是原文 JSON，僅併入截止時已完成的 facts（含 model、prompt_version）。相同文件可對應多個代號。
+`data/events/archive.sqlite` 的 raw 保留首次原文，links 記錄市場與代號，facts 存萃取時間及 JSON，inference 存模型、版本、輸出及錯誤。重訊以代號、發言時間與主旨識別。時間統一為台北時間，無時區輸入視為台北時間。`data.events.load(market,start,end)` 依首次觀測時間閉區間讀取，回傳 event_id、type、symbol、published_at、first_seen_at、source、fields。fields 是原文 JSON，僅併入截止時已完成的 facts（含 model、prompt_version）。相同文件可對應多個代號。
 
 回補保留實際抓取時間，歷史研究以 published_at 對齊，前瞻只讀當時已取得的內容。
 
@@ -42,3 +42,11 @@
 事件研究採次交易日開盤到第 N 日收盤，按 settings.yaml 單市場初始本金估算股數與雙邊費稅、滑價，減同區間可交易股票等權扣費報酬。除息前離場未領息，股利稅與補充保費為零。領息成本函式依傳入稅率及單次 2 萬元起 2.11% 計算。引擎到期在次日開盤賣出，E3 前置策略無法等同除息前收盤離場，排除資金曲線與發布。
 
 reports/events 下的 study 表依市場、規則、期間、年度與 7–8 月／其他月份分組，同檔逐筆排除重疊另計筆數。跨樣本區間剔除。只以 2007–2016 正平均超額最高者選擇，2017 至 2025-12-18 檢查。run_sleeve 分期計算資金曲線，僅樣本外 Sharpe 達樣本內七成且年化正報酬才輸出。保留期只檢查。
+
+## A3 本機萃取與複核
+
+在 config/llm.yaml 填本機 base_url（含 /v1）、model、version（版本或雜湊）、quantization、cutoff（日期，不明時採公開日）。伺服器停用連網與工具。程式只連回環位址，禁止重新導向，不帶工具，temperature 固定為零。設定留白或離線時略過，格式錯誤只重試一次。SQLite inference 以任務、識別碼、模型與提示版本去重，保留失敗狀態。原始模型檔不入庫。
+
+收集後執行 `python -m quant_trader.llm.extract`，數字須逐字出現在原文。以 `llm.review.daily(market,as_of,candidates,holdings)` 傳入當日候選與持股 DataFrame。提供 thesis、invalidation、horizon_days 及已知的 invalidation_status，搭配近 72 小時發布且已取得的事件與最新各類基本面。輸出 data/review/{市場}_{日期}.parquet 與 reports/events/{市場}_{日期}.md。未接入下單。
+
+intact、uncertain 對應 keep，adverse 對應 reduce，invalidated 對應 veto。缺漏、拒答、逾時、矛盾與截止日以前皆為 unavailable／keep，排除績效比較。只用截止日之後的樣本，按模型版本與提示分開，以相同進出時點比較 veto、reduce 與 keep 的後續扣費報酬。未成交的否決案保留假設入場價格以免選擇偏差。
