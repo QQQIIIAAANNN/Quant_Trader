@@ -1,10 +1,12 @@
 import json
+
 import pandas as pd
 import pytest
+
 from quant_trader.data import events
+from quant_trader.llm import review
 from quant_trader.llm.client import Client
 from quant_trader.llm.extract import extract
-from quant_trader.llm import review
 
 CFG = dict(
     model="fake", version="a", quantization="Q4", cutoff="2024-01-01", max_concurrency=1
@@ -135,3 +137,29 @@ def test_readonly_snapshot(tmp_path):
     assert "trend" in (tmp_path / "reports/events/US_2025-01-01.md").read_text()
     with pytest.raises(ValueError):
         review.review_files("US", "2024-12-31T22:00Z", path, fake)
+
+
+def test_incremental_extraction_and_number_boundary():
+    from quant_trader.llm.extract import VERSION, pending
+
+    client = Client(
+        CFG,
+        lambda body: json.dumps(
+            dict(
+                type="policy",
+                symbols=["X"],
+                direction="unknown",
+                guidance="unknown",
+                numbers=["12"],
+                confidence=0.9,
+            )
+        ),
+    )
+    db = events.connect()
+    key = events.save(db, "TW", "X", "news", "2023-01-01", "RSS", "x", {"title": "120"})
+    assert extract(client, key, "120") is None
+    meta = client.metadata(VERSION)
+    assert len(pending(db, meta)) == 1
+    db.execute("INSERT INTO facts VALUES(?,?,?)", (key, "2023-01-02", json.dumps(meta)))
+    assert not pending(db, meta)
+    assert len(pending(db, dict(meta, version="new"))) == 1

@@ -3,8 +3,10 @@
 import json
 import logging
 from typing import Literal
+
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
 from quant_trader.config import resolve_path
 from quant_trader.data import events, fundamentals
 from quant_trader.llm import memo
@@ -101,7 +103,14 @@ def daily(market, as_of, candidates, holdings, client=None, *, replay=False):
                 summary.to_json(orient="records", date_format="iso")
             ),
         )
-        answer = judge(client, key, payload)
+        if any(
+            pd.isna(payload[k]) or not str(payload[k]).strip()
+            for k in ("thesis", "invalidation", "horizon_days")
+        ):
+            logging.getLogger(__name__).warning("缺候選理由、失效條件或持有期 %s", key)
+            answer = dict(verdict="keep", reason_code="unavailable", confidence=0.0)
+        else:
+            answer = judge(client, key, payload)
         rows.append(
             dict(
                 **key, **answer, **client.metadata(VERSION), **payload, count=len(links)
@@ -112,7 +121,9 @@ def daily(market, as_of, candidates, holdings, client=None, *, replay=False):
         return output
     path = resolve_path(f"data/review/{market}_{day}.parquet")
     path.parent.mkdir(parents=True, exist_ok=True)
-    output.to_parquet(path, index=False)
+    temp = path.with_suffix(".tmp")
+    output.to_parquet(temp, index=False)
+    temp.replace(path)
     memo.write(resolve_path(f"reports/events/{market}_{day}.md"), day, rows)
     return output
 

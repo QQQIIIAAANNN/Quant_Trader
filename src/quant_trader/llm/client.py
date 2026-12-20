@@ -3,13 +3,14 @@
 import hashlib
 import json
 import logging
-from datetime import datetime, date
+from datetime import date, datetime
 from threading import BoundedSemaphore
 from urllib.parse import urlparse
 
 import requests
+
 from quant_trader.config import CONFIG_DIR, load_yaml
-from quant_trader.data.events import connect, TAIPEI
+from quant_trader.data.events import TAIPEI, connect
 
 
 class Client:

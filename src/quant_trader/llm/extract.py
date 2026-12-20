@@ -1,15 +1,18 @@
 """只萃取原文明載事實。"""
 
+import json
+import logging
+import re
 from datetime import datetime
 from typing import Literal
-from pydantic import model_validator, ValidationInfo
-from quant_trader.llm.client import Client
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
+
 from quant_trader.data.events import connect
-
-from pydantic import BaseModel, ConfigDict, Field
 from quant_trader.data.news import TAIPEI
+from quant_trader.llm.client import Client
 
-VERSION = "facts-v1"
+VERSION = "facts-v2"
 
 
 class Facts(BaseModel):
@@ -24,7 +27,11 @@ class Facts(BaseModel):
     @model_validator(mode="after")
     def verify(self, info: ValidationInfo):
         if any(
-            n not in info.context["text"] or not any(c.isdigit() for c in n)
+            not any(c.isdigit() for c in n)
+            or not re.search(
+                r"(?<![0-9.,])" + re.escape(n) + r"(?![0-9]|[.,][0-9])",
+                info.context["text"],
+            )
             for n in self.numbers
         ):
             raise ValueError("數字與原文不符")
@@ -32,7 +39,7 @@ class Facts(BaseModel):
 
 
 def extract(client, event_id, text):
-    output, error = client.run(
+    output, _ = client.run(
         "extract",
         event_id,
         VERSION,
@@ -45,15 +52,35 @@ def extract(client, event_id, text):
     return None
 
 
-def main():
-    import json
+def pending(db, meta):
+    """增量只讀尚未以同模型與提示完成的原文，避免重掃舊推論。"""
+    return db.execute(
+        """SELECT event_id,fields FROM raw LEFT JOIN facts USING(event_id)
+        WHERE payload IS NULL OR json_extract(payload,'$.model') IS NOT ?
+        OR json_extract(payload,'$.version') IS NOT ?
+        OR json_extract(payload,'$.quantization') IS NOT ?
+        OR json_extract(payload,'$.cutoff') IS NOT ?
+        OR json_extract(payload,'$.prompt_version') IS NOT ?
+        ORDER BY published_at DESC""",
+        [
+            meta[k]
+            for k in ("model", "version", "quantization", "cutoff", "prompt_version")
+        ],
+    ).fetchall()
 
+
+def main():
     client = Client()
+    meta = client.metadata(VERSION)
+    if not all(meta.values()):
+        logging.getLogger(__name__).warning("本機模型設定不完整，略過萃取")
+        return
     db = connect()
-    for key, text in db.execute(
-        "SELECT event_id,fields FROM raw ORDER BY first_seen_at DESC"
-    ).fetchall():
-        result = extract(client, key, text)
+    for key, text in pending(db, meta):
+        fields = json.loads(text)
+        for name in ("url", "accession"):
+            fields.pop(name, None)
+        result = extract(client, key, json.dumps(fields, ensure_ascii=False))
         if result:
             with db:
                 db.execute(
@@ -61,7 +88,7 @@ def main():
                   SET extracted_at=excluded.extracted_at,payload=excluded.payload WHERE facts.payload!=excluded.payload""",
                     (key, datetime.now(TAIPEI).isoformat(), json.dumps(result)),
                 )
-        elif client.offline or not all(client.metadata(VERSION).values()):
+        elif client.offline:
             break
 
 
