@@ -121,6 +121,9 @@ def write_dashboard(directory: Path) -> Path:
     indexed = directory / "indexed" / "index.html"
     if indexed.is_file():
         pages["indexed"] = indexed.read_text(encoding="utf-8")
+    monthly = directory / "joint_technical" / "index.html"
+    if monthly.is_file():
+        pages["monthly"] = monthly.read_text(encoding="utf-8")
     snapshot = directory / "forecast_screen.json"
     screen = _screen_rows(snapshot, pages.get("forecast", ""))
     if screen:

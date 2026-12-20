@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quant Trader ｜ 月調倉技術研究</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 "Segoe UI","Microsoft JhengHei",sans-serif;color:#193448;background:#f4f7f7;font-variant-numeric:tabular-nums}
+header{background:#102f44;color:#fff;border-top:5px solid #41baa6;padding:26px 0 32px}
+main,header>div{width:min(1130px,94%);margin:auto}h1{margin:6px 0;font-size:clamp(23px,4vw,33px)}
+header small{font:600 12px monospace;color:#7ddecf;letter-spacing:.12em}
+header p{color:#e2eff2}p{color:#526875;margin:.45em 0}h2{font-size:19px;margin:0 0 11px}
+nav,section,details,article{background:white;padding:18px 22px;border:1px solid #d9e4e7;border-radius:12px;margin:14px 0}
+nav{margin-top:-18px;display:flex;flex-wrap:wrap;align-items:center;gap:13px}nav span{margin-left:auto}
+select{border:1px solid #b9cdd3;color:#103648;background:white;font:inherit;font-weight:600;padding:7px;border-radius:6px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}article{margin:0;padding:16px}article strong{display:block;color:#09685f;font-size:clamp(21px,3vw,29px)}small,nav span{color:#58707d}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{text-align:right;border-bottom:1px solid #e3eaed;padding:9px 11px}
+th{font-size:14px;background:#eef4f6;color:#49636f;font-weight:550}td:first-child,th:first-child{text-align:left}
+tr.hot td{background:#e6f6f2;color:#07695e;font-weight:600}tr:hover td{background:#edf5ff}
+summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:13px}
+.note{background:#fff5e4;border-left:3px solid #cc8b36;color:#785120;padding:10px 14px;margin:13px 0 2px}
+canvas{width:100%;height:258px;display:block}#legend{display:flex;flex-wrap:wrap;gap:14px;font-weight:600;font-size:14px}footer{padding:12px 0 32px;color:#57727c}
+@media(max-width:750px){.cards{grid-template-columns:1fr 1fr}nav,section,details,article{padding:13px}nav span{margin-left:0}td,th{padding:8px}nav{gap:8px}body{font-size:14px}canvas{height:205px}}
+</style></head>
+<body>
+<header class="joint"><div><small>QUANT TRADER　/　KRONOS-BASE</small>
+<h1>月調倉做多，技術指標能改善選股嗎？</h1><p>台美各 24 檔　·　月末收盤排名　·　下月首個交易日開盤調整　·　前 8 檔等權</p></div></header>
+<main>
+<nav><select id="market" aria-label="市場"><option value="TW">台股</option><option value="US">美股</option></select>
+<select id="phase" aria-label="期間"><option value="test">最近一年測試</option><option value="validation">前 19 年歷史驗證</option></select><span id="range"></span></nav>
+<div class="cards" id="cards"></div>
+<section><h2>扣費後資產變化</h2><div id="legend"></div><canvas id="chart" role="img" aria-label="月調倉累積淨值比較"></canvas>
+<p id="explain"></p><div class="scroll" id="portfolio"></div>
+<p>起始淨值為 100。曲線採每期結束時的淨值，最大回撤用每日收盤計算。雙邊換手為當期買賣金額合計除以換倉前淨值，含首次建倉。</p>
+<p class="note" id="sample"></p></section>
+<section><h2>績效有多穩定？</h2><p id="stability"></p><div class="scroll" id="checks"></div>
+<p>每列先取完整版減去對照組的每期報酬差。剔除差異最大的兩個完整持有期後，再計算兩者各自的複利報酬。這是事後敏感度檢查。</p></section>
+<section><h2>哪組資訊影響最大？</h2><p>保留相同模型與日期，每次遮掉一組特徵再重新排名。差異為完整版減去遮罩版的累積報酬，正值表示該組資訊在此期間有利。</p>
+<div class="scroll" id="effects"></div>
+<p id="source"></p></section>
+<details><summary>逐月調倉、持股與同池比較</summary><div class="scroll" id="months"></div></details>
+<details id="dir"><summary>輔助驗證 · 個股與指數方向</summary><div class="scroll" id="directions"></div>
+<p id="cal"></p><p>平盤歸未漲。平衡準確率讓漲與未漲等權。Brier 衡量機率誤差，越低越好。同日個股和相鄰日期的結果重疊。</p></details>
+<details id="spot"><summary>12 月 18 日收盤研究分數</summary><p class="note">尚未到月底。分數供比較相對強度，沒有產生新換倉單。排序分數只用來比較個股。RSI 顯示近期漲跌強弱，ADX 表示趨勢強度，DI 差正負顯示方向。</p><div id="latest" class="scroll"></div></details>
+<section><h2>如何解讀</h2><p>一個 Kronos-base、共用低秩權重，同時學習台美股指數和個股的 5、20、60 日方向，以及未來約 20 日個股報酬的市場內排名。市場所屬、角色、量價及大盤資訊一併輸入。產業觀察未納入。</p>
+<p>均線用 5、20、60 日乖離與斜率，RSI 用 14 日數值與 5 日變化，搭配 ADX、方向指標差、KD、布林通道及量能。台股籌碼落後一個交易日，缺資料的輸入中性化。</p>
+<p>歷史驗證分五段擴展訓練，測試年固定參數。初始資金台幣 100 萬、美金 3 萬，各市場獨立計價。採還原價格與可分割部位，含手續費、滑價與台股賣出稅。停牌舊持股保留，缺開盤價不成交。期末按市值估算，未強制平倉。</p>
+<p>以目前股票池回看，含存活者偏差，早期資料可能和預訓練重疊。近一年曾在前次研究查看，須用後續未見資料複核。本研究不連動交易。</p></section>
+<footer>Quant Trader　/　資料截至 2026-12-18</footer>
+</main>
+<script>
+const D=__PAYLOAD__, el=id=>document.getElementById(id);
+const pct=x=>x==null?'—':(100*x).toFixed(2)+'%', diff=x=>(x>0?'+':'')+(100*x).toFixed(2);
+const names={rank_full:'完整技術排名',rank_base:'基礎量價＋大盤',rank_technical:'加技術指標',rank_institution:'再加法人',equal:'同池每月等權',hold:'期初等權持有',momentum:'60 日動能前 8',full:'20 日上漲機率前 8'};
+const labels={ma:'均線與斜率',rsi:'RSI',adx:'ADX 與 DI 差',kd:'KD',bb:'布林通道',volume:'相對量與量價方向',foreign:'外資',trust:'投信',dealer:'自營商',credit:'融資融券'};
+const colors={rank_full:'#00786e',equal:'#526bb1',momentum:'#b97523'};
+function node(p,t,s,c=''){const a=document.createElement(t);a.textContent=s;a.className=c;p.append(a);return a}
+function table(id,head,rows){
+ const p=el(id);p.replaceChildren();const t=node(p,'table',''),tr=node(t,'tr','');
+ head.forEach(v=>node(tr,'th',v));
+ rows.forEach(r=>{const row=node(t,'tr','',r[0]===names.rank_full?'hot':'');r.forEach(v=>node(row,'td',v))})
+}
+function pick(x){return x.market===el('market').value&&x.phase===el('phase').value}
+function history(k){return D.months.filter(x=>pick(x)&&x.method===k)}
+function draw(){
+ const c=el('chart'),ctx=c.getContext('2d'),w=c.clientWidth,h=c.clientHeight,dpr=window.devicePixelRatio||1;
+ if(!w)return
+ c.width=w*dpr;c.height=h*dpr;ctx.scale(dpr,dpr);
+ const series=Object.keys(colors).map(k=>{
+ const a=[100];for(const r of history(k))a.push(a.at(-1)*(1+r.net));return {a,k}});
+ const all=series.flatMap(s=>s.a),l=Math.min(...all)*.98,u=Math.max(...all)*1.02;
+ const X=i=>57+(w-70)*i/(series[0].a.length-1),Y=v=>10+(h-39)*(u-v)/(u-l);
+ ctx.font='12px sans-serif';ctx.fillStyle='#56717c';
+ for(let i=0;i<5;i++){const v=l+(u-l)*i/4;ctx.textAlign='right';ctx.fillText(v.toFixed(0),49,Y(v)+4);ctx.fillStyle='#e1eaed';ctx.fillRect(56,Y(v),w-65,1);ctx.fillStyle='#56717c'}
+ const months=history('rank_full');
+ ctx.textAlign='left';ctx.fillText(months[0].entry.slice(0,7),55,h-6);ctx.textAlign='right';ctx.fillText(months.at(-1).end,w-8,h-6);
+ for(const s of series.reverse()){ctx.beginPath();ctx.lineWidth=s.k==='rank_full'?2.8:1.7;ctx.strokeStyle=colors[s.k];s.a.forEach((v,i)=>i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)));ctx.stroke()}
+}
+function render(){
+ const tw=el('market').value==='TW',test=el('phase').value==='test',stats=D.stats.filter(pick);
+ const get=k=>stats.find(r=>r.method===k),main=get('rank_full'),equal=get('equal'),months=history('rank_full'),base=history('equal');
+ el('range').textContent=test?'2025/12/19 – 2026/12/18':'2006/12/19 – 2025/12/18';
+ el('cards').replaceChildren();
+ for(const [label,note,sub] of [['完整排名報酬',pct(main.total),'扣費後累積'],['對同池每月等權',diff(main.total-equal.total),'累積報酬差（百分點）'],['最大回撤',pct(main.drawdown),'每日收盤淨值'],['勝過每月等權',main.beats+' / '+main.months,'完整持有期']]){
+ const a=node(el('cards'),'article',label);node(a,'strong',note);node(a,'small',sub)}
+ el('legend').replaceChildren();for(const k of Object.keys(colors))node(el('legend'),'span','━ '+names[k]).style.color=colors[k];
+ draw();
+ el('explain').textContent='同池每月等權使用當月全部合格股。期初等權持有僅在首次建倉買入。';
+ el('sample').textContent='共 '+main.months+' 個完整持有期，另有最後一段截至 '+months.at(-1).end+' 的未滿月績效，只計入累積報酬與回撤。合格檔數不足而延續原持股的月份共 '+months.filter(r=>r.skipped).length+' 個。';
+ table('portfolio',['投組','累積報酬',test?'勝過同池期數':'年化報酬','最大回撤','月均雙邊換手','成交筆數'],Object.keys(names).filter(k=>tw||k!=='rank_institution').map(k=>{
+ const r=get(k);return [names[k],pct(r.total),test?r.beats+' / '+r.months:pct(r.cagr),pct(r.drawdown),pct(r.turnover),r.orders]}));
+ const checks=D.checks.filter(pick);
+ el('stability').textContent=test?'目前只有 11 個完整月，尚無完整 12 個月視窗。':'以 '+checks[0].windows+' 個滾動 12 個月視窗比較完整技術排名。相鄰視窗重疊，不代表獨立試驗。';
+ table('checks',['對照','平均月差（百分點）','月差中位數（百分點）','完整版勝過對照的 12 月視窗比例','剔除後完整版','剔除後對照'],['equal','momentum','rank_base','rank_no_ma','rank_no_rsi'].map(k=>{
+ const r=checks.find(v=>v.comparison===k);return [names[k]||(k==='rank_no_ma'?'無均線':'無 RSI'),diff(r.average),diff(r.median),pct(r.win12),pct(r.trim_full),pct(r.trim_other)]}));
+ table('effects',['遮掉的特徵','遮掉後累積報酬','完整版差異（百分點）','遮掉後最大回撤','月均雙邊換手'],Object.keys(labels).slice(0,tw?10:6).map(k=>{
+ const r=get('rank_no_'+k);return [labels[k],pct(r.total),diff(main.total-r.total),pct(r.drawdown),pct(r.turnover)]}));
+ el('source').textContent=tw?'法人包含全市場與個股。融資融券是信用交易代理值，無法直接辨識散戶。聯電融資券僅有末段 57 日。':'美股未套用台股籌碼。移除量能欄位時，原 K 線編碼仍含成交量。';
+ table('months',['開盤調整','期末','完整排名','同池等權','持股'],months.map((r,i)=>[r.entry,r.end+(r.complete?'':' *'),pct(r.net),pct(base[i].net),r.holdings||'現金']).reverse());
+ el('dir').hidden=el('spot').hidden=!test;
+ if(test){
+ const rows=D.accuracy.filter(r=>r.market===el('market').value&&r.method==='full');
+ table('directions',['標的','期間','起點','每天猜漲','命中率','平衡準確率','Brier'],rows.map(r=>[r.role==='stock'?'個股':'指數',r.horizon+' 日',r.days,pct(r.up),pct(r.hit),pct(r.balanced),r.brier.toFixed(4)]));
+ el('cal').textContent='依歷史驗證決定 5、20、60 日機率保留的模型權重，依序為 '+D.lock.shrink.map(pct).join('、')+'。其餘使用訓練期上漲比例。';
+ const stocks=D.latest.filter(x=>x.market===el('market').value&&!x.is_index).sort((a,b)=>b.rank_full-a.rank_full);
+ table('latest',['代號','排序分數','20 日上漲機率','20 日乖離','60 日乖離','RSI','RSI 五日變化','ADX','DI 差','K / D','三大法人','融資融券'],stocks.map(r=>[r.symbol,(r.rank_full*100).toFixed(2),pct(r.full),pct(r.bias20),pct(r.bias60),r.rsi.toFixed(1),r.rsi_change.toFixed(1),r.adx.toFixed(1),r.di.toFixed(1),r.k.toFixed(1)+' / '+r.d.toFixed(1),tw?(r.institutions?'完整':'缺漏'):'—',tw?(r.credit?'完整':'缺漏'):'—']))
+ }
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=()=>{render();if(parent!==window)parent.postMessage({market:el('market').value},'*')});
+window.addEventListener('message',e=>{if(parent!==window&&e.source===parent&&['TW','US'].includes(e.data?.market)){el('market').value=e.data.market;render()}});
+new ResizeObserver(draw).observe(el('chart'));render()
+</script></body></html>

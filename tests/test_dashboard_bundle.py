@@ -161,3 +161,12 @@ def test_index_report_is_optional_and_independent_of_the_screen(reports):
     result = payload(reports)
     assert result["pages"]["indexed"] == "<main>indexed</main>"
     assert "screen" not in result
+
+
+def test_monthly_research_page_keeps_forecasts_optional(reports):
+    folder = reports / "joint_technical"
+    folder.mkdir()
+    (folder / "index.html").write_text("<main>monthly</main>")
+    result = payload(reports)
+    assert result["pages"]["monthly"] == "<main>monthly</main>"
+    assert "screen" not in result

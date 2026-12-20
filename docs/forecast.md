@@ -86,3 +86,7 @@ python -m quant_trader.cli dashboard
 - 所有明細位於 `reports/validation/`。前瞻紀錄為 `ledger.csv`，校準參數為 `calibration.csv`，歷史驗證為 `holdout.csv`，按市場、期間和日期彙整的結果為 `scores.csv` 與 `dates.csv`。校準只評估區間，不修改預測留存值。
 
 前瞻核對只接受起點收盤後、下一個交易日開盤前產生的紀錄。每檔同一起點和期間只取一筆，同到期日保留首次產生的數值，有修訂則採開盤前最後修訂的到期日。不符合時限的列為 `excluded`。到期日收盤後再等 30 分鐘，此前列為 `pending`。只從起點與到期日都有成交的同一份還原行情計算實際報酬，再換回當初預測的價格基準。無行情或臨時休市列為 `missing`，不往前補值，也不另換到期日。只有 `settled` 納入分母。連續多日產生的前瞻預測會有期間重疊。
+
+## 波段月調倉
+
+依[操作說明](../research/joint/README.md)建立共用模型與月調倉研究頁，再重建 dashboard。可切換台美股與驗證、測試期間，查看各月持股、交易成本後淨值、均線、RSI 和其他特徵遮罩結果。執行 `python -m research.kronos.chart --joint` 可在原 K 線頁另看本地大盤及標的方向機率與 20 日排序分數。未加該選項沿用既有預測。實際出入場依舊由原策略決定。

@@ -136,7 +136,7 @@ def projected(bars, dates, frequency, last, daily_vol=0.):
     return rows
 
 
-def scenario(symbol, frame, day, replay, *, indexed=False):
+def scenario(symbol, frame, day, replay, *, indexed=False, joint=False):
     from research.trend.panel import technical
 
     if day not in frame.index:
@@ -156,7 +156,14 @@ def scenario(symbol, frame, day, replay, *, indexed=False):
         for n in PERIODS:
             periods[n] = projected(bars[:, :n], dates[:n], freq, last, daily_vol)
         output[freq] = periods
-    if indexed:
+    if joint:
+        from research.joint.live import forecast
+        try:
+            output["direction"] = forecast(symbol, market.value, history, day)
+        except (ValueError, OSError, RuntimeError, KeyError) as exc:
+            print(f"{symbol} 共用方向暫缺：{exc}", flush=True)
+            output["direction"] = {"unavailable": True}
+    elif indexed:
         from research.indexed.predict import predict
 
         try:
@@ -196,7 +203,7 @@ def replay_summary(entries):
     return summary
 
 
-def build(symbols, now, *, context=True):
+def build(symbols, now, *, context=True, joint=False):
     from research.kronos.context import flows_for, rotation
     from research.kronos.screen import screen
     from research.trend.fundamentals import UNIVERSE, snapshot
@@ -217,8 +224,8 @@ def build(symbols, now, *, context=True):
         frames[symbol] = frame
         print(symbol, end.date(), flush=True)
         item = dict(name=names[symbol], market=market.value, sector=sectors.get(symbol))
-        item["live"] = scenario(symbol, frame, end, False, indexed=indexed)
-        item["replay"] = scenario(symbol, frame, calendar(market).session_offset(end, -HORIZON), True, indexed=indexed)
+        item["live"] = scenario(symbol, frame, end, False, indexed=indexed, joint=joint)
+        item["replay"] = scenario(symbol, frame, calendar(market).session_offset(end, -HORIZON), True, indexed=indexed, joint=joint)
         item["profile"] = "stocks" if symbol in stocks else "etf"
         if context and symbol in stocks:
             item["quality"] = snapshot(symbol, end)
@@ -246,6 +253,11 @@ def save_records(payload, root, directory):
                                 horizon=n, target=end["end"], last=live["last"], median=end["close"],
                                 p10=end["p10"], p90=end["p90"], up=end["up"], samples=payload["samples"]))
         signal = live.get("direction", {})
+        if "joint" in signal:
+            for row in records:
+                key = str(row["horizon"])
+                row.update(joint_up=signal["joint"][key], benchmark_up=signal["benchmark"][key],
+                           rank_score=signal["rank"], model=signal["model"])
         if "indexed" in signal:
             for row in records:
                 key = str(row["horizon"])
@@ -304,8 +316,12 @@ def main():
     parser = argparse.ArgumentParser(description="Kronos-base 盤後預測與歷史回放")
     parser.add_argument("--symbols", nargs="+", choices=SYMBOLS, default=SYMBOLS)
     parser.add_argument("--prices-only", action="store_true", help="只讀價格，略過策略、基本面、產業與法人")
+    parser.add_argument("--joint", action="store_true", help="使用單一共用的技術與月排名模型")
     args = parser.parse_args()
-    data = build(args.symbols, pd.Timestamp.now(tz="UTC"), context=not args.prices_only)
+    if args.joint:
+        from research.joint.run import restore
+        restore()
+    data = build(args.symbols, pd.Timestamp.now(tz="UTC"), context=not args.prices_only, joint=args.joint)
     directory = resolve_path("reports")
     from research.kronos.accuracy import refresh
 

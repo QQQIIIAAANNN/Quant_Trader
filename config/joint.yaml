@@ -1,0 +1,13 @@
+# 沿用 indexed.yaml 的市場、預測期、回放日期、訓練間隔與 rank。
+ma: [5, 20, 60]
+kd: [9, 3]
+bollinger: [20, 2]
+volume: [5, 20]
+flow_days: [1, 5, 20]
+epochs: 4
+batch: 1024
+lr: 0.001
+seed: 331
+rsi: 14
+adx: 14
+slope_days: 5

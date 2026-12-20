@@ -217,7 +217,15 @@ function render(){
  const signal=d.direction, box=$('direction');
  box.hidden=!signal;
  box.replaceChildren();
- if(signal?.indexed){
+ if(signal?.joint){
+  const rate=x=>(100*x).toFixed(1)+'%';
+  add(box,'b','共用模型 · '+days+' 日上漲機率　個股或 ETF '+rate(signal.joint[days])+
+      '　'+signal.name+' '+rate(signal.benchmark[days]));
+  box.append((signal.neutral.includes(days)?'　此期機率已縮回歷史基準。':'')+
+    '　20 日相對強度分數 '+fmt(signal.rank*100,1)+' / 100（供月末排序）'+
+    (item.market==='TW'?'　完整籌碼組別 '+(signal.sources.join('、')||'無'):'　美股僅用量價及技術指標')+
+    '。價格路徑維持原始抽樣。');
+ }else if(signal?.indexed){
   const rate=x=>(100*x).toFixed(1)+'%';
   add(box,'b',signal.name+' · '+days+' 日上漲機率 '+rate(signal.indexed[days]));
   box.append('　僅個股 '+rate(signal.stock[days])+'　估計日波動 '+rate(signal.v_indexed[days])+'　下行 β '+fmt(signal.beta)+

@@ -8,13 +8,13 @@ from research.indexed.encode import CFG
 
 
 class Direction(nn.Module):
-    def __init__(self, norm, width, adapt=True):
+    def __init__(self, norm, width, adapt=True, outputs=None):
         super().__init__()
         self.register_buffer("norm", norm)
         self.down = nn.Linear(width - len(norm), CFG["rank"], bias=False)
         self.up = nn.Linear(CFG["rank"], len(norm), bias=False)
         nn.init.zeros_(self.up.weight)
-        self.head = nn.Linear(len(norm), len(CFG["horizons"]))
+        self.head = nn.Linear(len(norm), outputs or len(CFG["horizons"]))
         nn.init.zeros_(self.head.weight)
         nn.init.zeros_(self.head.bias)
         self.adapt = adapt

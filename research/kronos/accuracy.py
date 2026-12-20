@@ -62,6 +62,14 @@ def evaluate(batch):
         strong_n=int(strong.sum()), strong_dates=batch.as_of[strong].nunique(),
         strong_up=int(up[strong].sum()), strong_prob=probability[strong].mean(),
     )
+    if "joint_up" in batch:
+        valid = batch.joint_up.between(0, 1)
+        if valid.any():
+            predicted_up = batch.loc[valid, "joint_up"]
+            target = up.loc[valid].astype(float)
+            result["joint_n"] = len(target)
+            result["joint_hit"] = ((predicted_up >= .5) == target).mean()
+            result["joint_brier"] = ((predicted_up - target) ** 2).mean()
     if {"index_up", "stock_up"}.issubset(batch):
         valid = batch.index_up.between(0, 1) & batch.stock_up.between(0, 1)
         if valid.any():

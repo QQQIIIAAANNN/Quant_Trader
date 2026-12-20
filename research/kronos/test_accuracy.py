@@ -155,3 +155,12 @@ def test_forward_pairs_only_settled_probabilities_on_same_rows():
     assert result["paired_n"] == 2
     assert result["index_up_hit"] == .5 and result["stock_up_hit"] == 1
     assert result["index_up_brier"] == pytest.approx((.35**2 + .6**2) / 2)
+
+
+def test_shared_model_settlements_do_not_mix_with_original_probabilities():
+    data = history()
+    data["joint_up"] = [.7, .3, np.nan, np.nan, np.nan, np.nan]
+    result = accuracy.evaluate(data)
+    assert result["joint_n"] == 2 and result["joint_hit"] == .5
+    assert result["joint_brier"] == pytest.approx(.29)
+    assert "paired_n" not in result
