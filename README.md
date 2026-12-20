@@ -5,7 +5,7 @@
 - 策略規則：[docs/strategy.md](docs/strategy.md)
 - 實作任務：[docs/tasks.md](docs/tasks.md)
 - 回測結果：[ETF](docs/backtest_etf.md)、[個股](docs/backtest_stocks.md)、[Kronos 評估](docs/backtest_kronos.md)
-- 工作交接：[handoff.md](docs/handoff.md)；下一階段 [技術模型](docs/spec_technical.md)、[決策風控](docs/spec_decision.md)
+- 工作交接：[handoff.md](docs/handoff.md)；下一階段 [技術模型](docs/spec_technical.md)、[決策風控](docs/spec_decision.md)、[評估標準](docs/evaluation.md)
 - [量化儀表板、Kronos-base K 線預測與前瞻驗證](docs/forecast.md)
 - [政策、公司事件與台股成交觀察](docs/monitor.md)
 - [個股動能與 Kronos-base 趨勢微調](research/trend/README.md)
