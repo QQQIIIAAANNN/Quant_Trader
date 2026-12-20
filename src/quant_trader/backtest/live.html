@@ -14,6 +14,23 @@ header{background:#102e40;color:#efffff}header>div{min-height:64px}
 header strong{letter-spacing:2px;font-size:15px;display:flex;align-items:center;gap:12px}
 header a{color:#9feedd;text-decoration:none;font-size:13px}
 header span{color:#c4dfe3}
+#quotes{grid-template-columns:minmax(235px,1fr) minmax(0,2.6fr);align-items:start}
+#quoteSearch{width:100%;margin:8px 0}
+#quoteList{margin:10px 0;max-height:475px;overflow:auto}
+#quoteList button{width:100%;display:block;border:none;text-align:left;border-bottom:1px solid var(--line);padding:9px}
+#quoteList button[aria-current=true]{background:#e0f5ef;color:var(--teal)}
+#quoteList small{display:block;overflow-wrap:anywhere}
+#quoteHead{font-size:19px;overflow-wrap:anywhere}
+#quotePrice{font-size:32px;margin-right:14px}
+#quoteFields{display:flex;gap:12px 30px;flex-wrap:wrap;border-block:1px solid var(--line);padding:10px 0;margin:12px 0}
+#quoteFields b{display:block;font-size:16px}
+#quoteSource{margin:10px 0;color:var(--muted)}
+#quoteInfo{min-height:25px}
+#quoteChart{height:280px}
+#quoteState{white-space:normal}
+#quoteError{color:#934c15}
+@media(max-width:840px){#quotes{grid-template-columns:minmax(0,1fr)}#quoteList{max-height:140px}}
+@media(max-width:560px){body #tabs{gap:10px;justify-content:space-between}body #tabs button{font-size:13px;padding-inline:0}#quoteChart{height:215px}}
 h1,h2,p{margin:0}h1{font-size:25px}h2{font-size:17px}
 small,p,footer,.hint{font-size:13px;color:var(--muted)}
 button,input,select{font:inherit;color:inherit;background:white;border-radius:7px;border:1px solid #cfdce4;padding:7px 12px;max-width:100%}
@@ -96,10 +113,10 @@ footer{margin:22px 0 32px}
  .link{font-size:14px;padding:0}#date{min-width:120px}
 }
 </style>
-<header><div><strong><svg width="25" height="26" viewBox="0 0 25 26" fill="none" stroke="#72ecd3" stroke-width="2"><path d="M4 7v17M12 1v18M20 4v17"/><path fill="#72ecd3" d="M2 11h4v8H2zm16-3h4v8h-4z"/><path d="M10 5h4v10h-4z"/></svg>QUANT TRADER</strong><div class="tools"><span>純多頭研究　／　歷史回測</span><a __REPORT__ href="/research">量化研究與預測 ↗</a></div></div></header>
+<header><div><strong><svg width="25" height="26" viewBox="0 0 25 26" fill="none" stroke="#72ecd3" stroke-width="2"><path d="M4 7v17M12 1v18M20 4v17"/><path fill="#72ecd3" d="M2 11h4v8H2zm16-3h4v8h-4z"/><path d="M10 5h4v10h-4z"/></svg>QUANT TRADER</strong><div class="tools"><span>純多頭研究　／　台美市場</span><a __REPORT__ href="/research">量化研究與預測 ↗</a></div></div></header>
 <main>
 <div class="row top">
-<div><h1>交易總覽</h1><p id="period">正在查詢資料庫…</p></div>
+<div><h1 id="title">交易總覽</h1><p id="period">正在查詢資料庫…</p></div>
 <div class="tools">
 <nav id="markets" aria-label="市場"><button value="TW">台股</button><button value="US">美股</button></nav>
 <select id="profiles" aria-label="策略"></select>
@@ -110,7 +127,24 @@ footer{margin:22px 0 32px}
 <div id="body" hidden>
 <div id="cards"></div>
 <p id="bias" hidden>擴大池採回測結束後取得的名單，有前視和存活者偏差。回測不足兩年。</p>
-<nav id="tabs" aria-label="交易研究"><button value="overview">持倉與績效</button><button value="journal">買賣與換股</button><button value="securities">選股與 K 線</button><span id="sync"></span></nav>
+<nav id="tabs" aria-label="交易研究"><button value="overview">持倉與績效</button><button value="journal">買賣與換股</button><button value="securities">選股與 K 線</button><button value="quotes">盤中報價</button><span id="sync"></span></nav>
+<div id="quotes" class="grid" hidden>
+<aside>
+<h2>行情查詢</h2>
+<input type="search" id="quoteSearch" aria-label="查詢報價" placeholder="搜尋代號、名稱或 ETF">
+<p id="quoteCount"></p><div id="quoteList"></div>
+</aside>
+<section>
+<div class="row"><h2 id="quoteHead"></h2><div class="tools"><label><input type="checkbox" id="autoQuote" checked> 自動更新</label><button id="refreshQuote">更新報價</button></div></div>
+<p id="quoteError" role="status"></p>
+<div id="quoteData" hidden>
+<div class="row"><div><strong id="quotePrice"></strong><b id="quoteDiff"></b></div><span id="quoteState" class="badge dim"></span></div>
+<p id="quoteTime"></p><div id="quoteFields"></div>
+<p id="quoteInfo"></p>
+<canvas id="quoteChart" aria-label="一般交易時段分時價格走勢"></canvas>
+</div>
+<p id="quoteSource"></p><small>報價只供觀察。最新成交價和歷史回測的含息還原價基準不同。資料不會寫回回測、預測或下單流程。</small>
+</section></div>
 <div id="overview" class="stack">
 <div class="grid">
 <section><div class="row"><h2>淨值走勢</h2><div class="tags"><span class="key" id="lineName"></span><span class="key ref" id="ref"></span></div></div>
@@ -169,7 +203,14 @@ async function get(route,params={}){
  const data=await r.json();if(!r.ok)throw Error(data.error);return data;
 }
 function show(v){
- tab=v;pressed('tabs',v);
+ const live=v==='quotes',previous=tab;
+ stopQuote();tab=v;pressed('tabs',v);
+ for(const id of ['cards','sync','profiles','latest','date','disclaimer'])$(id).hidden=live;
+ $('bias').hidden=live||profile!=='broad';
+ $('title').textContent=live?'盤中報價':'交易總覽';
+ $('period').textContent=live?'獨立行情查詢　·　不受回測日期限制':$('period').dataset.history;
+ $('quotes').hidden=!live;
+ if(live){warn('');beginQuotes(previous==='securities'?ticker:null)}
  for(const id of ['overview','journal','securities'])$(id).hidden=v!==id;
  if(v==='overview')drawCurve();
  if(v==='journal')journal();
@@ -209,6 +250,7 @@ function overview(){
  card('持倉比重',pct(1-d.cash/d.equity),d.holdings.length+' 檔持倉，現金 '+num(d.cash,0));
  $('lineName').textContent=run.label;$('ref').textContent=ref;
  $('period').textContent=run.start+' 至 '+d.day+'　·　'+run.label+' '+num(run.size,0)+' 檔　·　'+amount;
+ $('period').dataset.history=$('period').textContent;
  $('date').value=d.day;$('regime').textContent=state[d.regime];
  $('planInfo').textContent=d.day+'　'+d.orders.length+' 筆待執行';
  const list=clear('orderList');
@@ -376,7 +418,7 @@ function drawBars(px){
 }
 function resetJournal(){$('tradeSearch').value='';$('side').value='all';$('from').value='';page=0}
 async function load(day=''){
- const token=++request;chartRequest++;warn('');$('body').hidden=true;
+ stopQuote();const token=++request;chartRequest++;warn('');$('body').hidden=true;
  run=runs.find(r=>r.market===market&&r.profile===profile);
  pressed('markets',market);$('profiles').value=profile;
  $('date').min=run.start;$('date').max=run.end;
@@ -424,10 +466,122 @@ for(const id of ['older','newer'])$(id).onclick=()=>{offset+=(id==='older'?1:-1)
 for(const [id,draw] of [['curve',drawCurve],['candle',drawBars]]){
  $(id).onpointermove=e=>draw(e.offsetX);$(id).onpointerleave=()=>draw();
 }
+let quoteGeneration=0,quoteTimer,currentQuote,quoteItems=[],watchSymbol;
+function stopQuote(){
+ clearTimeout(quoteTimer);quoteGeneration++;
+}
+function quoteClock(stamp,timeOnly=false){
+ return new Intl.DateTimeFormat('sv-SE',{timeZone:market==='TW'?'Asia/Taipei':'America/New_York',
+  ...(timeOnly?{}:{dateStyle:'short'}),timeStyle:timeOnly?'short':'medium',hour12:false}).format(new Date(stamp*1000));
+}
+async function beginQuotes(preferred){
+ const token=quoteGeneration;
+ $('quoteData').hidden=true;$('quoteSource').textContent='';$('quoteHead').textContent='載入清單…';
+ $('quoteSearch').value='';$('quoteCount').textContent='';$('quoteError').textContent='';clear('quoteList');
+ $('refreshQuote').disabled=true;quoteItems=[];currentQuote=null;watchSymbol=preferred||watchSymbol;
+ try{
+  const items=await get('instruments',{market});
+  if(token!==quoteGeneration)return;
+  quoteItems=items;
+  watchSymbol=[preferred,watchSymbol,market==='TW'?'2330.TW':'NVDA'].find(s=>items.some(r=>r.ticker===s))||items[0]?.ticker;
+  quoteList();chooseQuote(watchSymbol);
+ }catch(e){if(token===quoteGeneration)$('quoteHead').textContent='清單讀取失敗，請重新整理'}
+}
+function quoteList(){
+ const q=$('quoteSearch').value.trim().toUpperCase();
+ const filtered=quoteItems.filter(r=>(r.ticker+' '+r.name).toUpperCase().includes(q));
+ const list=clear('quoteList');
+ $('quoteCount').textContent=num(filtered.length,0)+' 檔'+(filtered.length>80?'　·　顯示前 80 檔':'');
+ const first=filtered.find(r=>r.ticker===q||r.ticker===q+'.TW'||r.ticker===q+'.TWO')||filtered.find(r=>r.ticker===watchSymbol);
+ const visible=first?[first,...filtered.filter(r=>r!==first)]:filtered;
+ for(const item of visible.slice(0,80)){
+  const b=node(list,'button','');b.value=item.ticker;
+  b.setAttribute('aria-current',item.ticker===watchSymbol);
+  node(b,'b',item.ticker);node(b,'small',item.name);
+  b.onclick=()=>chooseQuote(item.ticker);
+ }
+}
+function chooseQuote(symbol){
+ stopQuote();watchSymbol=symbol;currentQuote=null;$('quoteData').hidden=true;
+ $('quoteSource').textContent='';$('quoteError').textContent='';
+ $('quoteHead').textContent=symbol+'　'+(quoteItems.find(i=>i.ticker===symbol)?.name||'');
+ for(const b of $('quoteList').children)b.setAttribute('aria-current',b.value===symbol);
+ refreshQuote();
+}
+function scheduleQuote(){
+ clearTimeout(quoteTimer);
+ if(tab==='quotes'&&!document.hidden&&$('autoQuote').checked){
+  quoteTimer=setTimeout(refreshQuote,(currentQuote?.interval||30)*1000);
+ }
+}
+async function refreshQuote(){
+ if(!watchSymbol||tab!=='quotes'||document.hidden||!quoteItems.length)return;
+ stopQuote();const token=quoteGeneration;
+ $('refreshQuote').disabled=true;$('quoteError').textContent='查詢中…';
+ try{
+  const q=await get('quote',{ticker:watchSymbol});
+  if(token!==quoteGeneration||q.ticker!==watchSymbol)return;
+  currentQuote=q;
+  $('quoteError').textContent=q.failed?'更新失敗，保留上次成功取得的報價。':'';
+  $('quoteData').hidden=false;
+  $('quotePrice').textContent=num(q.price)+' '+q.currency;
+  const delta=q.previous==null?null:q.price-q.previous;
+  $('quoteDiff').textContent=delta==null?'':(delta>0?'+':'')+num(delta)+' ('+pct(delta/q.previous)+')';
+  $('quoteDiff').className=delta>0?'pos':delta<0?'neg':'';
+  const timeZone=market==='TW'?'台北':'紐約';
+  $('quoteTime').textContent=timeZone+'時間　成交 '+quoteClock(q.time)+'　·　取得 '+quoteClock(q.fetched);
+  const age=q.now-q.time,off=q.end&&q.now>=q.end||q.start&&q.now<q.start;
+  const status=q.failed?'快取舊報價':off?'非交易時段 · 最近報價':age>=120?'舊報價 · 已超過 2 分鐘':'近期成交';
+  $('quoteState').textContent=status;
+  $('quoteState').className='badge '+(q.failed?'sell':off||age>=120?'dim':'');
+  const fields=clear('quoteFields');
+  for(const [label,key] of [['昨收','previous'],['最高','high'],['最低','low'],['成交量（股）','volume']]){
+   if(q[key]!=null)node(node(fields,'div',label),'b',num(q[key],key==='volume'?0:2));
+  }
+  fields.hidden=!fields.children.length;
+  const source={yahoo:'Yahoo Finance · 一般交易時段 · 資料可能延遲，延遲時間未提供',fugle:'Fugle · 依帳戶行情權限',alpaca:'Alpaca IEX · 僅 IEX 場內成交，未涵蓋美股全市場'};
+  $('quoteSource').textContent=source[q.source]+'。自動更新間隔 '+q.interval+' 秒。';
+  drawQuote();
+ }catch(e){
+  if(token!==quoteGeneration)return;
+  $('quoteError').textContent='暫時無法更新，請檢查連線或行情權限。';
+  $('quoteState').textContent='快取舊報價';$('quoteState').className='badge sell';
+ }finally{
+  if(token===quoteGeneration){$('refreshQuote').disabled=false;scheduleQuote()}
+ }
+}
+function drawQuote(px){
+ const q=currentQuote;
+ if(tab!=='quotes'||!q)return;
+ const a=q.series;
+ $('quoteChart').hidden=a.length<2;
+ if(a.length<2){$('quoteInfo').textContent='此報價未提供完整分時走勢。';return}
+ const prices=a.map(r=>r[1]),lo=Math.min(...prices),hi=Math.max(...prices),pad=(hi-lo)*.1||.01;
+ const start=a[0][0],end=a.at(-1)[0],p=plot('quoteChart',lo-pad,hi+pad,1);
+ const {ctx,w,h,y}=p,X=t=>56+(w-72)*(t-start)/Math.max(1,end-start);
+ ctx.beginPath();ctx.lineWidth=2;ctx.strokeStyle='#007c73';
+ a.forEach(([t,price])=>ctx.lineTo(X(t),y(price)));ctx.stroke();
+ ctx.textAlign='left';ctx.fillText(quoteClock(start,true),55,h-9);
+ ctx.textAlign='right';ctx.fillText(quoteClock(end,true),w-15,h-9);
+ const selected=px==null?a.at(-1):a.reduce((b,r)=>Math.abs(X(b[0])-px)<Math.abs(X(r[0])-px)?b:r);
+ if(px!=null)ctx.fillRect(X(selected[0]),14,1,h-40);
+ $('quoteInfo').textContent='分時走勢　'+quoteClock(selected[0],true)+'　'+num(selected[1])+' '+q.currency;
+}
+$('quoteSearch').oninput=quoteList;
+$('quoteSearch').onkeydown=e=>{if(e.key==='Enter')$('quoteList').firstChild?.click()};
+$('refreshQuote').onclick=refreshQuote;
+$('autoQuote').onchange=scheduleQuote;
+$('quoteChart').onpointermove=e=>drawQuote(e.offsetX);
+$('quoteChart').onpointerleave=()=>drawQuote();
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)clearTimeout(quoteTimer);
+ else if(tab==='quotes'&&$('autoQuote').checked&&(currentQuote==null||!$('refreshQuote').disabled))refreshQuote();
+});
+
 document.querySelector('header a').onclick=e=>{
  e.currentTarget.href='/research#'+new URLSearchParams({market,ticker:tab==='securities'?ticker||'':''});
 };
-window.onresize=()=>{drawCurve();drawBars()};
+window.onresize=()=>{drawCurve();drawBars();drawQuote()};
 setInterval(async()=>{
  if(document.hidden||!runs.length)return;
  try{

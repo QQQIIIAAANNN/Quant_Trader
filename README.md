@@ -24,6 +24,10 @@ python -m quant_trader.cli serve
 
 開啟 [http://127.0.0.1:3000/](http://127.0.0.1:3000/)。有資料庫時只要執行 `serve`。交易頁直接查詢資料庫，右上角連到已有的研究報表。
 
+### 盤中報價
+
+`serve` 啟動後可在「盤中報價」搜尋上市、上櫃和美股的個股或 ETF。預設每 30 秒查詢 Yahoo Finance 最近成交與一分鐘分時，可能延遲。可選用 Fugle 或 Alpaca IEX，詳見[連線、權限及延遲說明](docs/live.md#盤中報價)。行情與歷史帳戶分開。
+
 ## 擴大池研究
 
 [完整實測](docs/backtest_broad.md) · [重跑方式](research/broad/README.md)

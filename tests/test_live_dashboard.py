@@ -104,3 +104,11 @@ def test_server_observes_db_updates_and_only_serves_whitelisted_routes(database)
         http.shutdown()
         thread.join()
         http.server_close()
+
+
+def test_quote_tickers_use_existing_universe_only(database):
+    us = read(database, "instruments", market="US")
+    assert {r["ticker"] for r in us} == {"SPY", "QQQ"}
+    assert read(database, "quote", ticker="0050.TW") == "0050.TW"
+    with pytest.raises(ValueError):
+        read(database, "quote", ticker="other")

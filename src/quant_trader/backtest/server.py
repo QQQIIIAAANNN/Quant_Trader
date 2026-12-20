@@ -2,12 +2,18 @@
 import argparse
 import json
 import sqlite3
+import time
 import zlib
 from contextlib import closing
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+
+if __package__:
+    from .quotes import QuoteFeed
+else:
+    from quotes import QuoteFeed
 
 
 def performance(curve, column):
@@ -46,6 +52,19 @@ def account(db, run, through):
 def query(db, route, params):
     if route == "/api/runs":
         return [dict(r) for r in db.execute("SELECT * FROM runs ORDER BY rowid")]
+    if route == "/api/instruments":
+        market = params.get("market")
+        if market not in ("TW", "US"):
+            raise ValueError("市場錯誤")
+        rows = db.execute("""SELECT ticker, COALESCE(MAX(CASE WHEN profile='broad' THEN NULLIF(name,'') END),MAX(name)) AS name
+                             FROM instruments JOIN runs ON run=id WHERE market=? GROUP BY ticker ORDER BY ticker""",
+                          (market,))
+        return [dict(r) for r in rows]
+    if route == "/api/quote":
+        ticker = params.get("ticker")
+        if not db.execute("SELECT 1 FROM instruments WHERE ticker=? LIMIT 1", (ticker,)).fetchone():
+            raise ValueError("查無標的")
+        return ticker
     run = params.get("run")
     meta = db.execute("SELECT end,updated FROM runs WHERE id=?", (run,)).fetchone()
     if not meta:
@@ -61,6 +80,8 @@ def query(db, route, params):
 
 
 def handler(path, report=None):
+    feed = QuoteFeed()
+
     class Dashboard(BaseHTTPRequestHandler):
         def respond(self, content, mime, status=200):
             self.send_response(status)
@@ -85,7 +106,7 @@ def handler(path, report=None):
                 html = report.read_text(encoding="utf-8")
                 link = '<a href="/" style="color:#92ebd4">← 交易總覽</a>'
                 return self.respond(html.replace("<header><div>", "<header><div>" + link, 1).encode(), "text/html")
-            if url.path not in {"/api/runs", "/api/account", "/api/chart"}:
+            if url.path not in {"/api/runs", "/api/account", "/api/chart", "/api/instruments", "/api/quote"}:
                 return self.send_json({"error": "找不到頁面"}, 404)
             try:
                 params = {k: v[0] for k, v in parse_qs(url.query, max_num_fields=6).items()}
@@ -93,6 +114,11 @@ def handler(path, report=None):
                     db.row_factory = sqlite3.Row
                     db.execute("BEGIN")
                     result = query(db, url.path, params)
+                if url.path == "/api/quote":
+                    result = feed.get(result)
+                    if result is None:
+                        return self.send_json({"error": "暫時無報價，請確認網路或行情權限後重試。"}, 503)
+                    result = dict(result, now=int(time.time()))
                 self.send_json(result)
             except ValueError:
                 self.send_json({"error": "請確認策略與查詢日期"}, 400)
