@@ -1,9 +1,9 @@
 import pandas as pd
 import pytest
 
-from quant_trader.strategy import value
 from quant_trader.backtest.core import settings
 from quant_trader.backtest.sleeve import run_sleeve
+from quant_trader.strategy import value
 
 
 def fake_history():
@@ -89,8 +89,8 @@ def test_min_and_max_holding(early):
 
 
 def test_daily_files(tmp_path):
-    from quant_trader.strategy.candidates import publish, read_events
     from quant_trader.backtest.sleeve import COLUMNS
+    from quant_trader.strategy.candidates import publish, read_events
 
     days = pd.bdate_range("2010-05-17", periods=2)
     frame = pd.DataFrame(

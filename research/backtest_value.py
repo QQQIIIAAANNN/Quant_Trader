@@ -1,6 +1,7 @@
 """價值策略單獨驗收。空樣本不計為零報酬。"""
 
 import json
+
 from quant_trader.backtest.core import PERIODS, load_core
 from quant_trader.backtest.sleeve import run_sleeve
 from quant_trader.config import resolve_path

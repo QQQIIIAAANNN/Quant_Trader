@@ -1,4 +1,5 @@
 import pandas as pd
+
 from quant_trader.models import Market
 from quant_trader.strategy.momentum import signals, targets
 

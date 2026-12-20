@@ -1,8 +1,10 @@
 """架構第 4 節的每日候選，無訊號日也保留空表。"""
 
 import pandas as pd
-from quant_trader.config import resolve_path
+import pyarrow.parquet as pq
+
 from quant_trader.backtest.sleeve import COLUMNS
+from quant_trader.config import resolve_path
 
 
 def publish(frame, market, sleeve, days, root=None):
@@ -24,6 +26,8 @@ def read_events(market, sleeve, start, end, root=None):
     for path in sorted(directory.glob(f"{market}_*.parquet")):
         day = pd.Timestamp(path.stem.split("_")[1])
         if pd.Timestamp(start) <= day <= pd.Timestamp(end):
+            if pq.read_metadata(path).num_rows == 0:
+                continue
             data = pd.read_parquet(path, columns=COLUMNS)
             if not (
                 data.market.eq(market) & data.sleeve.eq(sleeve) & pd.to_datetime(data.date).eq(day)

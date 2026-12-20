@@ -1,11 +1,12 @@
 """先選樣本內，再檢查鎖定版本。"""
 
 import json
-from statistics import mean
 from math import isfinite
-from quant_trader.config import CONFIG_DIR, load_yaml, resolve_path
+from statistics import mean
+
 from quant_trader.backtest.core import PERIODS, load_core
 from quant_trader.backtest.sleeve import group_signals, simulate
+from quant_trader.config import CONFIG_DIR, load_yaml, resolve_path
 from quant_trader.strategy.momentum import candidates
 
 

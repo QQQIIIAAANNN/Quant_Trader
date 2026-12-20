@@ -20,14 +20,15 @@ def room(symbol, sleeve, sectors, cfg, budgets, equity, lots):
     sector = sectors.get(symbol)
     cap = cfg["symbol_cap"] * equity
     industry = cfg["sector_cap"] * equity
-    quota = budgets[sleeve] * equity
+    shared = cfg.get("shared_budget", False)
+    quota = (sum(budgets.values()) if shared else budgets[sleeve]) * equity
     for p in lots:
         value = p["mark"] * p["shares"]
         if p["symbol"] == symbol:
             cap -= value
         if sectors.get(p["symbol"]) == sector:
             industry -= value
-        if p["sleeve"] == sleeve:
+        if shared or p["sleeve"] == sleeve:
             quota -= value
     return max(0.0, min(cap, industry, quota))
 
@@ -35,7 +36,9 @@ def room(symbol, sleeve, sectors, cfg, budgets, equity, lots):
 def read_reviews(market, days, cutoff, root=None):
     """只接受訓練截止日以後且原因一致的減碼或否決，缺檔視為 keep。"""
     import logging
+
     import pandas as pd
+
     from quant_trader.config import resolve_path
 
     result = {}

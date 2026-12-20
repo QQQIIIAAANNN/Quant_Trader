@@ -9,7 +9,7 @@ import pandas as pd
 from quant_trader.backtest.costs import trade_cost
 from quant_trader.backtest.metrics import performance
 from quant_trader.config import is_etf
-from quant_trader.models import Market, SESSION_CLOSE, Side
+from quant_trader.models import SESSION_CLOSE, Market, Side
 from quant_trader.portfolio import limits, room
 from quant_trader.signals.prices import above
 
@@ -249,6 +249,10 @@ def step_day(account, cfg, day, signals, reviews=None):
         if not (0 < atr < float("inf") and 0 < mark < float("inf")):
             continue
         target = portfolio["target_atr"] * mark / atr * budgets[row.sleeve] / macro
+        if portfolio.get("shared_budget"):
+            target = portfolio["target_atr"] * mark / atr * scale
+        if portfolio.get("equal_size"):
+            target = budgets[row.sleeve] / macro / portfolio["max_positions"]
         account["pending"].append(
             dict(
                 symbol=row.symbol,
@@ -274,11 +278,14 @@ def benchmark(cfg, days, initial):
     price = valid.open.iloc[0]
     market = Market(cfg["market"])
     shares = int(initial / price)
+    fee = 0.0
     while shares:
         fee = trade_cost(market, Side.BUY, price, shares, cfg["costs"][market.value.lower()], True)
         if shares * price + fee <= initial:
             break
         shares -= 1
+    if not shares:
+        return None, {}
     invested = (bars.close.ffill() * shares).where(days >= valid.index[0], 0.0)
     equity = (invested + initial - shares * price - fee).where(days >= valid.index[0], initial)
     curve = pd.DataFrame(dict(equity=equity, exposure=invested / equity))

@@ -1,5 +1,6 @@
-version: 0
+version: 1
+effective: '2026-12-20'
 momentum: monthly
 profile: standard
-sleeves: {TW: [M], US: [M]}
+sleeves: {TW: [M, E1], US: [M]}
 review: false

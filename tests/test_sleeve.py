@@ -133,3 +133,38 @@ def test_reviews_only_reduce_after_cutoff(cfg, tmp_path):
             assert fills[0]["shares"] == pytest.approx(original / 2, abs=1)
     cfg["reviews"] = {d: {"E1/A": "reduce"} for d in days[1:]}
     assert len(run_sleeve(frame, cfg).fills) == 2
+
+
+def test_same_paper_version_cannot_change_parameters(cfg, tmp_path):
+    days = cfg["calendar"]
+    path = tmp_path / "v1" / "US.json"
+    advance(path, cfg, {}, days[0])
+    cfg["portfolio"]["sector_cap"] = 0.1
+    with pytest.raises(ValueError, match="升版"):
+        advance(path, cfg, {}, days[1])
+    assert advance(tmp_path / "v2" / "US.json", cfg, {}, days[1])["cash"] == 30000
+
+
+def test_paper_reads_only_closed_signals(cfg, tmp_path, monkeypatch):
+    from quant_trader.execution.paper_core import run_market
+    from quant_trader.strategy import candidates, momentum
+
+    days = pd.bdate_range("2026-12-10", periods=6)
+    cfg["calendar"] = days
+    cfg["bars"]["A"].index = days
+    cfg["regimes"].index = days
+    fake = pd.DataFrame([event(cfg, 0, horizon=20), event(cfg, 2, "exit")], columns=COLUMNS)
+    monkeypatch.setattr(candidates, "resolve_path", lambda name: tmp_path / name)
+    monkeypatch.setattr(momentum, "candidates", lambda *args: fake.iloc[:0])
+    candidates.publish(fake, "US", "E1", days)
+    paper = dict(version=1, momentum="monthly", sleeves={"US": ["M", "E1"]})
+
+    def run(d):
+        return run_market(cfg, paper, d.tz_localize("America/New_York"), tmp_path, dry_run=True)
+
+    first = run(days[1] + pd.Timedelta(hours=13))
+    assert len(first["pending"]) == 1 and not first["fills"]
+    later = run(days[4] + pd.Timedelta(hours=17))
+    assert [f["side"] for f in later["fills"]] == ["BUY", "SELL"]
+    assert later["fills"][1]["day"] == str(days[3].date())
+    assert len(later["history"]) == 5
