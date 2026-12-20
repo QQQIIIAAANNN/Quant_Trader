@@ -128,6 +128,8 @@ def execute(account, cfg, day):
                 lots.values(),
             )
             budget = min(account["cash"], space, order["target"] * equity)
+            if order.get("reduced"):
+                budget *= 0.5
             shares = floor(budget / price)
             while shares > 0 and shares * price + cost(shares) > budget:
                 shares -= max(1, int((shares * price + cost(shares) - budget) / price))
@@ -163,6 +165,7 @@ def execute(account, cfg, day):
 
 def step_day(account, cfg, day, signals, reviews=None):
     """正式模擬盤與策略研究共用的單日流程。"""
+    reviews = reviews or {}
     execute(account, cfg, day)
     positions = account["positions"]
     portfolio = cfg["portfolio"]
@@ -218,7 +221,11 @@ def step_day(account, cfg, day, signals, reviews=None):
             if name in exits
             else min(value, room(p["symbol"], p["sleeve"], cfg["sectors"], portfolio, budgets, equity, kept))
         )
-        if amount == 0 or value - amount >= p["mark"]:
+        reduce = reviews.get(name) == "reduce"
+        if reduce and not p.get("reduced"):
+            amount *= 0.5
+        p["reduced"] = reduce
+        if amount == 0 or value - amount >= p["mark"] or (reduce and amount < value):
             account["pending"].append(
                 dict(
                     symbol=p["symbol"],
@@ -230,10 +237,11 @@ def step_day(account, cfg, day, signals, reviews=None):
             )
         if amount:
             kept.append(dict(p, shares=amount / p["mark"]))
-    if halt or regime == "RISK_OFF":
+    if halt or regime == "RISK_OFF" or not macro:
         return
     for row in sorted(signals, key=lambda r: (r.sleeve, -r.conviction, r.symbol)):
-        if row.action != "enter" or key(row._asdict()) in positions:
+        name = key(row._asdict())
+        if row.action != "enter" or name in positions or reviews.get(name) == "veto":
             continue
         bars = cfg["bars"][row.symbol]
         atr = float(bars.at[day, "atr"])
@@ -248,6 +256,7 @@ def step_day(account, cfg, day, signals, reviews=None):
                 side="BUY",
                 target=target,
                 reason=row.thesis,
+                reduced=reviews.get(name) == "reduce",
                 atr=atr,
                 reference=mark,
                 horizon_days=int(row.horizon_days),
@@ -283,7 +292,7 @@ def simulate(groups, cfg):
     account = new_account(cfg)
     initial = account["cash"]
     for day in days:
-        step_day(account, cfg, day, groups.get(day, ()))
+        step_day(account, cfg, day, groups.get(day, ()), cfg.get("reviews", {}).get(day))
     curve = pd.DataFrame(account["history"])
     curve.index = days
     bench, stats = benchmark(cfg, days, initial) if "benchmark" in cfg else (None, {})
@@ -303,3 +312,12 @@ def run_sleeve(candidates, settings):
     if len(names) != 1:
         raise ValueError("只接受一個 sleeve")
     return simulate(group_signals(candidates, cfg), dict(cfg, sleeves=names))
+
+
+def run_portfolio(candidates, settings):
+    """sleeves 明列啟用的策略，空訊號仍保留額度。"""
+    names = settings["sleeves"]
+    if len(names) != len(set(names)) or not set(names) <= set(["M", "V", "E1", "E2", "E3"]):
+        raise ValueError("策略不明或重複")
+    frame = candidates[candidates.sleeve.isin(names)]
+    return simulate(group_signals(frame, settings), settings)

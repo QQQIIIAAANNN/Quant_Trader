@@ -38,7 +38,7 @@ def advance(path, cfg, groups, closed, start=None):
     else:
         days = days[days >= start] if start is not None else days[-1:]
     for day in days:
-        step_day(account, cfg, day, groups.get(day, ()))
+        step_day(account, cfg, day, groups.get(day, ()), cfg.get("reviews", {}).get(day))
         path.parent.mkdir(exist_ok=True, parents=True)
         temp = path.with_suffix(".tmp")
         temp.write_text(json.dumps(account, allow_nan=False, default=str), encoding="utf-8")

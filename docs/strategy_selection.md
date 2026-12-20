@@ -73,3 +73,9 @@ Spec A 可呼叫 `quant_trader.backtest.sleeve.run_sleeve(frame, dict(market="TW
 - 台股合併上市櫃 12-19 公司表、12-18 收盤行情，以已發行普通股數乘收盤價排名。只收四位數普通股，排除 ETF、產業代碼 91 存託憑證與無有效收盤價者。前 200 中上市 169、上櫃 31。
 - 美股取 S&P 100 成分表，共 100 家、101 檔，Alphabet 兩股別分列，BRK.B 改用 BRK-B。兩地來源均無完整歷年成分，當期名單回溯有存活者偏差。
 - `python -m research.core_snapshot` 經 data.market 快取 2003-01-01 至 2026-11-30 還原日線，輸出本機 reports/selection/core_coverage.csv。301 檔均有行情到終日，最早有效日均為 2003-01-02。最晚首筆台股 2025-09-15、美股 2025-02-13，無行情時不交易。基準用 0050.TW 與 SPY，總經採 ^TWII、SPY、^VIX、TWD=X 與 FRED DGS2。
+
+## B4 組合執行
+
+`backtest.sleeve.run_portfolio(frame, settings)` 需在 sleeves 指定啟用清單。M、V、E 等分風險，E 內再等分，無訊號的額度保留現金。每個持倉以策略和代號獨立記帳。開盤先執行賣單，停牌單順延；買單依實際剩餘資金、同策略預算、跨策略單檔及產業空間再次限制。
+
+複核僅供獨立驗證。讀取訓練截止日後的每日檔案，缺檔、矛盾或重複皆維持原決策。veto 只阻止新倉，reduce 將上限後目標減半，持有期間連續 reduce 不重複折半。keep 不補回減掉的部位。

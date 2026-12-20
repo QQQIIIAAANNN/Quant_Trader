@@ -30,3 +30,30 @@ def room(symbol, sleeve, sectors, cfg, budgets, equity, lots):
         if p["sleeve"] == sleeve:
             quota -= value
     return max(0.0, min(cap, industry, quota))
+
+
+def read_reviews(market, days, cutoff, root=None):
+    """只接受訓練截止日以後且原因一致的減碼或否決，缺檔視為 keep。"""
+    import logging
+    import pandas as pd
+    from quant_trader.config import resolve_path
+
+    result = {}
+    if not cutoff:
+        return result
+    for day in days[days > pd.Timestamp(cutoff)]:
+        path = (root or resolve_path("data/review")) / f"{market}_{day.date()}.parquet"
+        if not path.exists():
+            continue
+        try:
+            rows = pd.read_parquet(path)
+            unique = rows.drop_duplicates(["sleeve", "symbol"], keep=False)
+            valid = unique[unique.confidence.between(0, 1)]
+            result[day] = {
+                f"{r.sleeve}/{r.symbol}": r.verdict
+                for r in valid.itertuples()
+                if (r.verdict, r.reason_code) in {("reduce", "adverse"), ("veto", "invalidated")}
+            }
+        except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
+            logging.warning("複核資料略過 %s %s", path, exc)
+    return result

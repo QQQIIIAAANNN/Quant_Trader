@@ -80,3 +80,56 @@ def test_select_in_sample_only():
         for m, period, score in [("a", "IS", 1.0), ("b", "IS", 0.9), ("b", "OOS", 100.0)]
     ]
     assert choose(rows) == ("a", "standard")
+
+
+def test_independent_lots_shared_cap_and_exit(cfg):
+    from quant_trader.backtest.sleeve import run_portfolio
+
+    cfg["sleeves"] = ["M", "E1"]
+    cfg["portfolio"]["target_atr"] = 0.006
+    cfg["bars"]["A"]["open"] = 100.0
+    cfg["portfolio"]["symbol_cap"] = 0.18
+    frame = pd.DataFrame(
+        [event(cfg, horizon=30), event(cfg, sleeve="M", horizon=30), event(cfg, 1, "exit")], columns=COLUMNS
+    )
+    r = run_portfolio(frame, cfg)
+    assert [f["side"] for f in r.fills] == ["BUY", "BUY", "SELL"]
+    assert {f["sleeve"] for f in r.fills[:2]} == {"M", "E1"}
+    assert 0.17 < sum(f["shares"] * 100 for f in r.fills[:2]) / 30000 <= 0.18
+    assert set(r.positions) == {"M/A"} and r.fills[-1]["sleeve"] == "E1"
+
+
+def test_unused_quota_and_sector_cap(cfg):
+    from quant_trader.backtest.sleeve import run_portfolio
+    from quant_trader.portfolio import weights
+
+    cfg["sleeves"] = ["M", "V", "E1", "E2"]
+    cfg["portfolio"].update(target_atr=0.05, symbol_cap=1.0, sector_cap=1.0)
+    assert weights(cfg["sleeves"], cfg["portfolio"]) == {"M": 1 / 3, "V": 1 / 3, "E1": 1 / 6, "E2": 1 / 6}
+    frame = pd.DataFrame([event(cfg, horizon=30)], columns=COLUMNS)
+    assert 0.15 < run_portfolio(frame, cfg).exposure.iloc[1] <= 1 / 6
+    cfg["portfolio"]["sector_cap"] = 0.1
+    assert 0.09 < run_portfolio(frame, cfg).exposure.iloc[1] <= 0.1
+
+
+def test_reviews_only_reduce_after_cutoff(cfg, tmp_path):
+    from quant_trader.portfolio import read_reviews
+
+    days = cfg["calendar"]
+    frame = pd.DataFrame([event(cfg, horizon=30)], columns=COLUMNS)
+    original = run_sleeve(frame, cfg).fills[0]["shares"]
+    row = dict(symbol="A", sleeve="E1", confidence=0.9, model="local", prompt_version="test")
+    path = tmp_path / "US_2010-01-04.parquet"
+    for verdict, reason in (("reduce", "adverse"), ("veto", "invalidated"), ("reduce", "intact")):
+        pd.DataFrame([dict(row, verdict=verdict, reason_code=reason)]).to_parquet(path)
+        assert not read_reviews("US", days, "2010-01-04", tmp_path)
+        cfg["reviews"] = read_reviews("US", days, "2010-01-03", tmp_path)
+        fills = run_sleeve(frame, cfg).fills
+        if verdict == "veto":
+            assert not fills
+        elif reason == "intact":
+            assert fills[0]["shares"] == original
+        else:
+            assert fills[0]["shares"] == pytest.approx(original / 2, abs=1)
+    cfg["reviews"] = {d: {"E1/A": "reduce"} for d in days[1:]}
+    assert len(run_sleeve(frame, cfg).fills) == 2
