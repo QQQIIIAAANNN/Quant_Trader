@@ -1,0 +1,5 @@
+version: 0
+momentum: monthly
+profile: standard
+sleeves: {TW: [M], US: [M]}
+review: false

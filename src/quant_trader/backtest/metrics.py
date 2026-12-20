@@ -47,3 +47,34 @@ def sharpe(equity: pd.Series) -> float:
 def buy_and_hold(close: pd.Series, initial: float) -> pd.Series:
     close = close.dropna()
     return initial * close / close.iloc[0]
+
+
+def performance(curve, fills, initial, benchmark=None):
+    """含首日成本。年換手率採雙邊金額之半除以平均淨值。"""
+    equity = curve.equity
+    start = pd.Series([initial], index=[equity.index[0] - pd.Timedelta(days=1)])
+    path = pd.concat([start, equity])
+    dd = max_drawdown(path)
+    annual = cagr(path)
+    yearly = equity.groupby(equity.index.year).last()
+    yearly = yearly / yearly.shift(fill_value=initial) - 1
+    wins = [f["pnl"] > 0 for f in fills if f["side"] == "SELL"]
+    turnover = sum(f["price"] * f["shares"] for f in fills)
+
+    def monthly(series):
+        last = series.resample("ME").last()
+        return last / last.shift(fill_value=initial) - 1
+
+    return dict(
+        cagr=annual,
+        sharpe=sharpe(path),
+        max_drawdown=dd,
+        calmar=annual / -dd if dd else math.nan,
+        avg_exposure=curve.exposure.mean(),
+        turnover=turnover / (2 * equity.mean()) * 365.25 / (path.index[-1] - path.index[0]).days,
+        trade_count=len(wins),
+        win_rate=sum(wins) / len(wins) if wins else math.nan,
+        monthly_win=(monthly(equity) > monthly(benchmark)).mean() if benchmark is not None else math.nan,
+        worst_year=yearly.min(),
+        yearly=yearly.to_dict(),
+    )

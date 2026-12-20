@@ -1,0 +1,86 @@
+retrieved: '2026-12-20'
+sources: {上市行情: 'https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL', 上市公司: 'https://openapi.twse.com.tw/v1/opendata/t187ap03_L',
+  上櫃行情: 'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes', 上櫃公司: 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O',
+  US: 'https://en.wikipedia.org/wiki/S%26P_100'}
+tw_close: '2026-12-18'
+tw_companies: '2026-12-19'
+market_index: {us: SPY, tw: ^TWII}
+macro:
+  vix: ^VIX
+  usdtwd: TWD=X
+  fred: {fed_funds: DFF, us2y: DGS2}
+markets:
+  TW:
+    index: ^TWII
+    symbols: [2330.TW, 2454.TW, 2317.TW, 2308.TW, 3711.TW, 2881.TW, 1303.TW, 2882.TW, 2383.TW, 2412.TW, 2382.TW,
+      2303.TW, 3037.TW, 2891.TW, 2345.TW, 2408.TW, 3017.TW, 6669.TW, 3443.TW, 2885.TW, 3653.TW, 2887.TW, 2327.TW,
+      6505.TW, 2395.TW, 2884.TW, 2886.TW, 2357.TW, 2059.TW, 2603.TW, 2890.TW, 3008.TW, 2880.TW, 6446.TW, 5274.TWO,
+      3231.TW, 7769.TW, 2892.TW, 2301.TW, 2344.TW, 3045.TW, 2883.TW, 1216.TW, 2360.TW, 5880.TW, 3661.TW, 4904.TW,
+      1301.TW, 6223.TWO, 2379.TW, 2368.TW, 1326.TW, 4958.TW, 8299.TWO, 8046.TW, 2207.TW, 2801.TW, 6488.TWO, 2615.TW,
+      3044.TW, 2002.TW, 3034.TW, 3665.TW, 3036.TW, 3529.TWO, 3481.TW, 3105.TWO, 5876.TW, 2618.TW, 2313.TW, 3293.TWO,
+      6770.TW, 4938.TW, 2449.TW, 5347.TWO, 3189.TW, 1519.TW, 2912.TW, 2609.TW, 1590.TW, 3533.TW, 7734.TWO, 1101.TW,
+      2404.TW, 6274.TWO, 2376.TW, 6213.TW, 2409.TW, 5871.TW, 2834.TW, 8069.TWO, 1802.TW, 3081.TWO, 3702.TW, 2356.TW,
+      6239.TW, 2633.TW, 1402.TW, 1504.TW, 6139.TW, 6919.TW, 2610.TW, 6415.TW, 6526.TW, 1605.TW, 8996.TW, 6285.TW,
+      2337.TW, 2347.TW, 2049.TW, 2027.TW, 7750.TW, 1102.TW, 3260.TWO, 6515.TW, 3491.TWO, 2451.TW, 2324.TW, 2492.TW,
+      2377.TW, 1476.TW, 8464.TW, 6147.TWO, 2474.TW, 2812.TW, 6789.TW, 3706.TW, 6805.TW, 1560.TW, 5483.TWO, 2105.TW,
+      5269.TW, 1503.TW, 2353.TW, 5536.TWO, 3324.TWO, 2542.TW, 2838.TW, 3406.TW, 5434.TW, 7799.TW, 6531.TW, 2855.TW,
+      6442.TW, 1229.TW, 5289.TWO, 1477.TW, 3374.TWO, 6691.TW, 3532.TW, 3264.TWO, 2385.TW, 9945.TW, 9904.TW, 2466.TW,
+      1513.TW, 6187.TWO, 3005.TW, 3023.TW, 6196.TW, 6510.TWO, 2637.TW, 6257.TW, 8358.TWO, 6409.TW, 2354.TW, 2006.TW,
+      5904.TWO, 6949.TW, 2645.TW, 1815.TWO, 8454.TW, 2597.TW, 6944.TW, 6005.TW, 3026.TW, 1717.TW, 9910.TW, 4749.TWO,
+      2845.TW, 6781.TW, 6121.TWO, 3006.TW, 2606.TW, 8210.TW, 9933.TW, 6548.TWO, 2371.TW, 2455.TW, 8415.TWO, 6414.TW,
+      2915.TW, 2646.TW, 6214.TW, 7828.TWO, 2441.TW, 3030.TW, 5522.TW, 6278.TW, 3035.TW]
+    sectors: {2330.TW: 半導體, 2454.TW: 半導體, 2317.TW: 其他電子, 2308.TW: 電子零組件, 3711.TW: 半導體, 2881.TW: 金融保險, 1303.TW: 塑膠,
+      2882.TW: 金融保險, 2383.TW: 電子零組件, 2412.TW: 通信網路, 2382.TW: 電腦及週邊設備, 2303.TW: 半導體, 3037.TW: 電子零組件, 2891.TW: 金融保險,
+      2345.TW: 通信網路, 2408.TW: 半導體, 3017.TW: 電腦及週邊設備, 6669.TW: 電腦及週邊設備, 3443.TW: 半導體, 2885.TW: 金融保險, 3653.TW: 電子零組件,
+      2887.TW: 金融保險, 2327.TW: 電子零組件, 6505.TW: 油電燃氣, 2395.TW: 電腦及週邊設備, 2884.TW: 金融保險, 2886.TW: 金融保險, 2357.TW: 電腦及週邊設備,
+      2059.TW: 電子零組件, 2603.TW: 航運, 2890.TW: 金融保險, 3008.TW: 光電, 2880.TW: 金融保險, 6446.TW: 生技醫療, 5274.TWO: 半導體, 3231.TW: 電腦及週邊設備,
+      7769.TW: 半導體, 2892.TW: 金融保險, 2301.TW: 電腦及週邊設備, 2344.TW: 半導體, 3045.TW: 通信網路, 2883.TW: 金融保險, 1216.TW: 食品, 2360.TW: 其他電子,
+      5880.TW: 金融保險, 3661.TW: 半導體, 4904.TW: 通信網路, 1301.TW: 塑膠, 6223.TWO: 半導體, 2379.TW: 半導體, 2368.TW: 電子零組件, 1326.TW: 塑膠,
+      4958.TW: 電子零組件, 8299.TWO: 半導體, 8046.TW: 電子零組件, 2207.TW: 汽車, 2801.TW: 金融保險, 6488.TWO: 半導體, 2615.TW: 航運, 3044.TW: 電子零組件,
+      2002.TW: 鋼鐵, 3034.TW: 半導體, 3665.TW: 其他電子, 3036.TW: 電子通路, 3529.TWO: 半導體, 3481.TW: 光電, 3105.TWO: 半導體, 5876.TW: 金融保險,
+      2618.TW: 航運, 2313.TW: 電子零組件, 3293.TWO: 文化創意, 6770.TW: 半導體, 4938.TW: 電腦及週邊設備, 2449.TW: 半導體, 5347.TWO: 半導體,
+      3189.TW: 半導體, 1519.TW: 電機機械, 2912.TW: 貿易百貨, 2609.TW: 航運, 1590.TW: 電機機械, 3533.TW: 電子零組件, 7734.TWO: 半導體, 1101.TW: 水泥,
+      2404.TW: 其他電子, 6274.TWO: 電子零組件, 2376.TW: 電腦及週邊設備, 6213.TW: 電子零組件, 2409.TW: 光電, 5871.TW: 其他, 2834.TW: 金融保險,
+      8069.TWO: 光電, 1802.TW: 玻璃陶瓷, 3081.TWO: 通信網路, 3702.TW: 電子通路, 2356.TW: 電腦及週邊設備, 6239.TW: 半導體, 2633.TW: 航運, 1402.TW: 紡織纖維,
+      1504.TW: 電機機械, 6139.TW: 其他電子, 6919.TW: 生技醫療, 2610.TW: 航運, 6415.TW: 半導體, 6526.TW: 半導體, 1605.TW: 電器電纜, 8996.TW: 電機機械,
+      6285.TW: 通信網路, 2337.TW: 半導體, 2347.TW: 電子通路, 2049.TW: 電機機械, 2027.TW: 鋼鐵, 7750.TW: 電機機械, 1102.TW: 水泥, 3260.TWO: 半導體,
+      6515.TW: 半導體, 3491.TWO: 通信網路, 2451.TW: 半導體, 2324.TW: 電腦及週邊設備, 2492.TW: 電子零組件, 2377.TW: 電腦及週邊設備, 1476.TW: 紡織纖維,
+      8464.TW: 居家生活, 6147.TWO: 半導體, 2474.TW: 其他電子, 2812.TW: 金融保險, 6789.TW: 半導體, 3706.TW: 電腦及週邊設備, 6805.TW: 電子零組件,
+      1560.TW: 電機機械, 5483.TWO: 半導體, 2105.TW: 橡膠, 5269.TW: 半導體, 1503.TW: 電機機械, 2353.TW: 電腦及週邊設備, 5536.TWO: 其他電子,
+      3324.TWO: 其他電子, 2542.TW: 建材營造, 2838.TW: 金融保險, 3406.TW: 光電, 5434.TW: 電子通路, 7799.TW: 生技醫療, 6531.TW: 半導體, 2855.TW: 金融保險,
+      6442.TW: 通信網路, 1229.TW: 食品, 5289.TWO: 電腦及週邊設備, 1477.TW: 紡織纖維, 3374.TWO: 半導體, 6691.TW: 其他電子, 3532.TW: 半導體,
+      3264.TWO: 半導體, 2385.TW: 電子零組件, 9945.TW: 其他, 9904.TW: 運動休閒, 2466.TW: 光電, 1513.TW: 電機機械, 6187.TWO: 半導體, 3005.TW: 電腦及週邊設備,
+      3023.TW: 電子零組件, 6196.TW: 其他電子, 6510.TWO: 半導體, 2637.TW: 航運, 6257.TW: 半導體, 8358.TWO: 電子零組件, 6409.TW: 其他電子, 2354.TW: 其他電子,
+      2006.TW: 鋼鐵, 5904.TWO: 居家生活, 6949.TW: 生技醫療, 2645.TW: 航運, 1815.TWO: 電子零組件, 8454.TW: 數位雲端, 2597.TW: 建材營造, 6944.TW: 綠能環保,
+      6005.TW: 金融保險, 3026.TW: 電子零組件, 1717.TW: 化學, 9910.TW: 運動休閒, 4749.TWO: 半導體, 2845.TW: 金融保險, 6781.TW: 電子零組件, 6121.TWO: 電腦及週邊設備,
+      3006.TW: 半導體, 2606.TW: 航運, 8210.TW: 電腦及週邊設備, 9933.TW: 其他, 6548.TWO: 半導體, 2371.TW: 電機機械, 2455.TW: 通信網路, 8415.TWO: 鋼鐵,
+      6414.TW: 電腦及週邊設備, 2915.TW: 貿易百貨, 2646.TW: 航運, 6214.TW: 資訊服務, 7828.TWO: 半導體, 2441.TW: 半導體, 3030.TW: 其他電子, 5522.TW: 建材營造,
+      6278.TW: 光電, 3035.TW: 半導體}
+  US:
+    index: SPY
+    symbols: [AAPL, ABBV, ABT, ACN, ADBE, AMAT, AMD, AMGN, AMT, AMZN, ANET, AVGO, AXP, BA, BAC, BKNG, BLK, BMY,
+      BNY, BRK-B, C, CAT, CMCSA, COF, COP, COST, CRM, CSCO, CVS, CVX, DE, DELL, DHR, DIS, DUK, EMR, FDX, GD, GE,
+      GEV, GILD, GM, GOOG, GOOGL, GS, HD, IBM, INTC, INTU, ISRG, JNJ, JPM, KO, LIN, LLY, LMT, LOW, LRCX, MA, MCD,
+      MDLZ, MDT, META, MMM, MO, MRK, MS, MSFT, MU, NEE, NFLX, NOW, NVDA, ORCL, PANW, PEP, PFE, PG, PLTR, PM, QCOM,
+      RTX, SBUX, SCHW, SNDK, SO, T, TMO, TMUS, TSLA, TXN, UBER, UNH, UNP, UPS, USB, V, VZ, WFC, WMT, XOM]
+    sectors: {AAPL: Information Technology, ABBV: Health Care, ABT: Health Care, ACN: Information Technology, ADBE: Information
+        Technology, AMAT: Information Technology, AMD: Information Technology, AMGN: Health Care, AMT: Real Estate,
+      AMZN: Consumer Discretionary, ANET: Information Technology, AVGO: Information Technology, AXP: Financials,
+      BA: Industrials, BAC: Financials, BKNG: Consumer Discretionary, BLK: Financials, BMY: Health Care, BNY: Financials,
+      BRK-B: Financials, C: Financials, CAT: Industrials, CMCSA: Communication Services, COF: Financials, COP: Energy,
+      COST: Consumer Staples, CRM: Information Technology, CSCO: Information Technology, CVS: Health Care, CVX: Energy,
+      DE: Industrials, DELL: Information Technology, DHR: Health Care, DIS: Communication Services, DUK: Utilities,
+      EMR: Industrials, FDX: Industrials, GD: Industrials, GE: Industrials, GEV: Industrials, GILD: Health Care,
+      GM: Consumer Discretionary, GOOG: Communication Services, GOOGL: Communication Services, GS: Financials, HD: Consumer
+        Discretionary, IBM: Information Technology, INTC: Information Technology, INTU: Information Technology,
+      ISRG: Health Care, JNJ: Health Care, JPM: Financials, KO: Consumer Staples, LIN: Materials, LLY: Health Care,
+      LMT: Industrials, LOW: Consumer Discretionary, LRCX: Information Technology, MA: Financials, MCD: Consumer
+        Discretionary, MDLZ: Consumer Staples, MDT: Health Care, META: Communication Services, MMM: Industrials,
+      MO: Consumer Staples, MRK: Health Care, MS: Financials, MSFT: Information Technology, MU: Information Technology,
+      NEE: Utilities, NFLX: Communication Services, NOW: Information Technology, NVDA: Information Technology, ORCL: Information
+        Technology, PANW: Information Technology, PEP: Consumer Staples, PFE: Health Care, PG: Consumer Staples,
+      PLTR: Information Technology, PM: Consumer Staples, QCOM: Information Technology, RTX: Industrials, SBUX: Consumer
+        Discretionary, SCHW: Financials, SNDK: Information Technology, SO: Utilities, T: Communication Services,
+      TMO: Health Care, TMUS: Communication Services, TSLA: Consumer Discretionary, TXN: Information Technology,
+      UBER: Industrials, UNH: Health Care, UNP: Industrials, UPS: Industrials, USB: Financials, V: Financials, VZ: Communication
+        Services, WFC: Financials, WMT: Consumer Staples, XOM: Energy}

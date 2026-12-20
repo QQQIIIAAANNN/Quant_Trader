@@ -1,4 +1,4 @@
-"""前瞻虛擬帳戶。沒有券商 API，行情取得與 SQLite 交易分開。"""
+"""非正式 practice 虛擬帳戶。沒有券商 API，行情取得與 SQLite 交易分開。"""
 import json
 import logging
 import math

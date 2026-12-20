@@ -1,0 +1,7 @@
+max_positions: 8
+symbol_cap: 0.15
+sector_cap: 0.35
+target_atr: 0.003
+half_drawdown: 0.10
+stop_drawdown: 0.15
+budgets: {M: 1, V: 1, E: 1}

@@ -5,3 +5,4 @@
 - [價值、動能、組合風控與模擬盤](docs/spec_portfolio.md)
 - [動能策略歷史驗證](docs/backtest_stocks.md)
 - [模擬盤與交接](docs/practice.md)
+- [策略選拔與驗收](docs/strategy_selection.md)
