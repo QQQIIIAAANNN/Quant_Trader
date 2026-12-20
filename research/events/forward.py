@@ -157,12 +157,24 @@ def monthly(items, prices, as_of):
 
 
 def main():
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--month-end",
+        action="store_true",
+        help="僅月底或次月初更新影子月報，不選參、不發布",
+    )
+    month_end = parser.parse_args().month_end
+    now = pd.Timestamp.now("Asia/Taipei")
+    if month_end and not (now.is_month_end or now.day == 1):
+        return
     folder = resolve_path("reports/events")
     folder.mkdir(parents=True, exist_ok=True)
     db = connect()
     raw = pd.read_sql_query("SELECT * FROM observed", db)
     prices = {m: prices_for(m) for m in ZONES}
-    for market in ZONES:
+    for market in () if month_end else ZONES:
         pool = universe()[market]
         frame = raw[(raw.market == market) & raw.symbol.isin(pool)]
         rows = list(codes(frame))

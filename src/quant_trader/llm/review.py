@@ -115,3 +115,65 @@ def daily(market, as_of, candidates, holdings, client=None, *, replay=False):
     output.to_parquet(path, index=False)
     memo.write(resolve_path(f"reports/events/{market}_{day}.md"), day, rows)
     return output
+
+
+def review_files(market, as_of, snapshot=None, client=None, *, replay=False):
+    """只讀每日候選與指定的持股快照，不寫入帳戶。"""
+    day = events.local(as_of).tz_convert(ZONES[market]).date().isoformat()
+    root = resolve_path("data/candidates")
+    frames = []
+    for sleeve in ("M", "V", "E1", "E2", "E3", "E4"):
+        path = root / sleeve / f"{market}_{day}.parquet"
+        if not path.exists():
+            continue
+        frame = pd.read_parquet(path)
+        if not frame.empty:
+            if not (
+                frame.sleeve.eq(sleeve)
+                & frame.market.eq(market)
+                & pd.to_datetime(frame.date).eq(day)
+            ).all():
+                raise ValueError("候選與檔名不符")
+            frame["invalidation_status"] = frame.action.map(
+                {"exit": "已失效", "hold": "持有中", "enter": "新候選"}
+            )
+            frames.append(frame)
+    holdings = []
+    if snapshot:
+        account = json.loads(snapshot.read_text(encoding="utf-8"))
+        if not account.get("history") or account["history"][-1]["day"] != day:
+            raise ValueError("持股快照與訊號日不符")
+        for lot in account["positions"].values():
+            holdings.append(
+                dict(
+                    lot,
+                    thesis=lot["reason"],
+                    invalidation_status="已失效" if lot.get("deferred") else "持有中",
+                )
+            )
+    if not frames and not holdings:
+        return pd.DataFrame(columns=COLUMNS)
+    candidates = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    return daily(
+        market, as_of, candidates, pd.DataFrame(holdings), client, replay=replay
+    )
+
+
+def main():
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("market", choices=["TW", "US"])
+    parser.add_argument("--snapshot", type=Path)
+    parser.add_argument("--replay-at", help="歷史訊號時間，含時區")
+    args = parser.parse_args()
+    stamp = args.replay_at or pd.Timestamp.now("UTC")
+    result = review_files(
+        args.market, stamp, args.snapshot, replay=bool(args.replay_at)
+    )
+    print(args.market, "複核筆數", len(result))
+
+
+if __name__ == "__main__":
+    main()

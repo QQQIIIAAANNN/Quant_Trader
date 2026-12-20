@@ -108,3 +108,30 @@ def test_review_consumer(tmp_path):
     assert read_reviews("US", days, CFG["cutoff"], tmp_path / "data/review")[
         days[0]
     ] == {"M/X": "veto"}
+
+
+def test_readonly_snapshot(tmp_path):
+    path = tmp_path / "portfolio.json"
+    raw = json.dumps(
+        dict(
+            history=[dict(day="2025-01-01")],
+            positions={
+                "M/X": dict(
+                    symbol="X",
+                    sleeve="M",
+                    reason="trend",
+                    invalidation="stop",
+                    horizon_days=20,
+                )
+            },
+        )
+    )
+    path.write_text(raw)
+    fake = Client(
+        CFG, lambda body: '{"verdict":"keep","reason_code":"intact","confidence":0.8}'
+    )
+    result = review.review_files("US", "2025-01-01T22:00Z", path, fake)
+    assert result.symbol.tolist() == ["X"] and path.read_text() == raw
+    assert "trend" in (tmp_path / "reports/events/US_2025-01-01.md").read_text()
+    with pytest.raises(ValueError):
+        review.review_files("US", "2024-12-31T22:00Z", path, fake)
