@@ -65,3 +65,11 @@
 `python -m research.replay_paper` 使用截至 2026-12-18 的獨立快照，每日重啟、空手起算。台股 11-23 起 20 日無成交，淨值 1,000,000；美股 11-20 起 20 日 14 筆，淨值 30,064.87。兩邊成交清單和每日淨值逐項一致。台股這段只能驗證空手路徑。
 
 Spec A 可呼叫 `quant_trader.backtest.sleeve.run_sleeve(frame, dict(market="TW", period=("2007-01-01","2016-12-31")))`。大量試算請先用 `backtest.core.load_core()` 取得兩市場設定，附加 period 後重用。單市場、單策略，欄位見架構第 4 節，日期為當地訊號日，as_of 建議含時區。失效當天送同代號同策略的 exit，invalidation 填失效原因。事件持有期從成交日算第一天，第 N 日收盤排賣單。M、V 的 horizon 是預期值，實際依停損、換股及季審。回傳 equity、exposure、positions、fills、metrics、benchmark 與 benchmark_metrics。
+
+## B2 股票池與快照
+
+2026-12-20 取得。逐項來源與代號見 [核心池](../config/universe_core.yaml)，為供 B1 選參已先納入同一份名單。
+
+- 台股合併上市櫃 12-19 公司表、12-18 收盤行情，以已發行普通股數乘收盤價排名。只收四位數普通股，排除 ETF、產業代碼 91 存託憑證與無有效收盤價者。前 200 中上市 169、上櫃 31。
+- 美股取 S&P 100 成分表，共 100 家、101 檔，Alphabet 兩股別分列，BRK.B 改用 BRK-B。兩地來源均無完整歷年成分，當期名單回溯有存活者偏差。
+- `python -m research.core_snapshot` 經 data.market 快取 2003-01-01 至 2026-11-30 還原日線，輸出本機 reports/selection/core_coverage.csv。301 檔均有行情到終日，最早有效日均為 2003-01-02。最晚首筆台股 2025-09-15、美股 2025-02-13，無行情時不交易。基準用 0050.TW 與 SPY，總經採 ^TWII、SPY、^VIX、TWD=X 與 FRED DGS2。
