@@ -8,7 +8,7 @@
 
 1. **時點正確的基本面與事件資料層**：價值策略也從這裡讀資料。
 2. **事件策略 E1～E4**：輸出統一格式的候選清單。
-3. **LLM 萃取與複核**：只能否決或減碼，不能加碼。
+3. **LLM 萃取與複核**：使用者的本機模型，透過 OpenAI 相容端點呼叫；只能否決或減碼，不能加碼。
 
 你不負責組合、部位、模擬盤，也不修改回測引擎。
 
@@ -16,7 +16,8 @@
 
 **可以改或新增**
 - `src/quant_trader/data/fundamentals.py`、`data/filings.py`、`data/events.py`（新）；`data/news.py`
-- `src/quant_trader/llm/`（新）：`extract.py`、`review.py`、`memo.py`
+- `src/quant_trader/llm/`（新）：`client.py`、`extract.py`、`review.py`、`memo.py`
+- `config/llm.yaml`（新）
 - `src/quant_trader/strategy/event.py`（新）
 - `src/quant_trader/monitor/`：併入事件資料層；重複的功能移到 `legacy/`
 - `research/events/`（新）
@@ -44,24 +45,22 @@
 
 ## 4. 任務
 
-**優先順序**：A0 必須在模擬盤開始前完成；A1～A3 在開始後 4 週內完成；A4 持續進行。
+**優先順序**：依 A0 → A4 順序完成，不設硬期限。
 
-### A0　前瞻紀錄先開始（模擬盤開始前）
+### A0　事件收集與歷史回補
 
-- 每日收盤後收集事件並存檔，作為 E4 與 LLM 驗證的原始資料：
-  - 台股：公開資訊觀測站重大訊息、法說會資訊
+- 統一的事件存檔，供 E4 與 LLM 驗證使用：
+  - 台股：公開資訊觀測站重大訊息（含條款代碼）、法說會資訊
   - 美股：SEC 8-K（含 item 代碼）
-  - 新聞：現有 Google 新聞 RSS
-- 統一存檔：時間戳轉台北時間，以網址或文件 ID 去重，保留 `published_at` 與 `first_seen_at`。
-- LLM 萃取（有 `ANTHROPIC_API_KEY` 時）：
-  - 輸出固定格式：事件類型、涉及代號、方向、指引變化、數字、信心度。
-  - 存 `model` 與 `prompt_version`；同一事件不重複呼叫。
-  - 在 `config/events.yaml` 設每日費用上限。
-  - 沒有金鑰時只存原文，不失敗。
+  - 新聞：現有 Google 新聞 RSS（只能取得近期，不回補）
+- **歷史回補**：
+  - 重大訊息與 8-K 盡量回補到 2007 年，供條款與 item 代碼的確定性回測。
+  - 至少回補到 LLM 訓練截止日之前一個月，讓截止日之後的資料完整。
+- 每日收盤後增量收集；時間戳轉台北時間，以網址或文件 ID 去重，保留 `published_at` 與 `first_seen_at`。回補資料的 `first_seen_at` 記為實際抓取時間，回測一律用 `published_at`。
 - 提供可單獨執行的 `scripts/events.bat`；失敗不能影響其他排程。
 - **驗收**：
-  - 有測試涵蓋去重、時區、缺金鑰略過。
-  - `docs/events.md` 寫明資料來源、需要允許的主機與存檔格式。
+  - 有測試涵蓋去重、時區、回補與增量不重複。
+  - `docs/events.md` 寫明資料來源、各來源可回補的最早日期、需要允許的主機與存檔格式。
 
 ### A1　時點正確資料層
 
@@ -92,7 +91,16 @@
   - Spec B 提供 `run_sleeve(candidates, settings)` 後，再用它做完整的資金曲線回測。
 - **驗收**：`docs/events.md` 有每個子策略的事件研究表、選定門檻、樣本外結果與是否合格，負面結果照實保留。
 
-### A3　LLM 複核
+### A3　LLM 用戶端、萃取與複核
+
+- `llm/client.py`：
+  - 只實作一種後端：OpenAI 相容的 `/v1/chat/completions`。
+  - 讀 `config/llm.yaml` 的 `base_url`、`model`、`timeout`、`max_concurrency`；`temperature: 0`。
+  - 要求 JSON 格式輸出並以 schema 驗證，驗證失敗重試一次，再失敗記錄錯誤。
+  - 端點連不上時略過並記錄，不讓其他排程失敗。
+- 每筆輸出記錄 `model`、模型版本或檔案雜湊、量化格式、`prompt_version`、`cutoff`（訓練截止日，由使用者在 `config/llm.yaml` 填寫）。
+- 現有 `monitor/language.py`（行程內載入 Qwen2.5-1.5B）改用同一個用戶端；行程內載入的程式移到 `legacy/`。
+- **萃取**：把事件文字轉成固定格式，包括事件類型、涉及代號、方向、指引變化、數字、信心度；同一事件同一 `prompt_version` 不重複呼叫。
 
 - 對每日所有候選與持股，提供 LLM 備忘的輸入：策略理由、`invalidation` 狀態、近 72 小時相關事件、基本面摘要。
 - 輸出 `verdict`：`keep`／`reduce`／`veto`。
@@ -103,16 +111,19 @@
   - 用假 LLM 的測試涵蓋格式錯誤、逾時、重複呼叫。
   - 文件寫明複核結果怎麼做前瞻評估：被否決 vs 未否決的後續報酬。
 
-### A4　E4 與 LLM 的前瞻評估（持續）
+### A4　E4 與 LLM 的樣本外評估
 
-- 每月底更新 `reports/events/forward.csv`：每類事件、每種 LLM 判斷的實際報酬與筆數。
-- 累積 6 個月、每類事件至少 20 筆前，不得把 E4 或 LLM 判斷接入下單或加碼。
+- **E4 確定性部分**：重大訊息條款代碼、8-K item 代碼，依 A2 的規則用 2007–2016 選、2017 起檢查。
+- **LLM 部分**：只用 `cutoff` 之後的回補與每日資料，評估萃取方向、複核否決與實際報酬的關係。
+- 每月更新 `reports/events/forward.csv`：每類事件、每種 LLM 判斷的實際報酬與筆數。
+- 樣本外每類事件至少 20 筆、涵蓋至少 6 個月前，不得把 LLM 判斷接入加碼；在那之前只能否決或減碼。
+- 換模型或改提示時，新的 `cutoff` 與 `prompt_version` 分開統計，不與舊版合併。
 
 ## 5. 工作規則
 
 - 直接在 `main` 作業，每完成一個任務就 commit 並 push，回報驗收結果。
 - 不要用 `rm`；要丟的檔案移到 `legacy/`，程式不得引用 `legacy/`。
 - Clean code、KISS；文件用繁體中文，不加多餘說明。
-- 不要 commit `data/`、`reports/`、`.env`、`FINMIND_TOKEN`、`ANTHROPIC_API_KEY`。
-- 歷史回測只用確定性特徵；LLM 對歷史文字只能萃取文字中明寫的數字與方向。
-- 執行環境需允許的主機（依實際使用）：`api.finmindtrade.com`、`mops.twse.com.tw`、`openapi.twse.com.tw`、`www.tpex.org.tw`、`data.sec.gov`、`www.sec.gov`、`news.google.com`、`api.anthropic.com`。被擋時回報使用者，不要改用未經同意的來源。
+- 不要 commit `data/`、`reports/`、`.env`、`FINMIND_TOKEN`、模型檔。
+- LLM 訓練截止日之前的歷史，只用確定性特徵回測；推論時關閉聯網與工具。
+- 執行環境需允許的主機（依實際使用）：`api.finmindtrade.com`、`mops.twse.com.tw`、`openapi.twse.com.tw`、`www.tpex.org.tw`、`data.sec.gov`、`www.sec.gov`、`news.google.com`。LLM 端點在使用者本機，雲端環境連不到，開發時用假模型。被擋時回報使用者，不要改用未經同意的來源。
