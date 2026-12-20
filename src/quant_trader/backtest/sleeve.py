@@ -176,6 +176,10 @@ def step_day(account, cfg, day, signals, reviews=None):
             and p["age"] >= p["horizon_days"]
         ):
             exits[name] = "horizon"
+        if p["sleeve"] == "V" and day >= pd.Timestamp(p["entry"]) + pd.DateOffset(months=12):
+            exits[name] = "twelve_months"
+        if p.get("deferred") and day >= pd.Timestamp(p["entry"]) + pd.DateOffset(months=3):
+            exits.setdefault(name, p["deferred"])
         bars = cfg["bars"][p["symbol"]]
         price = float(bars.at[day, "close"])
         if not isfinite(price):
@@ -197,7 +201,12 @@ def step_day(account, cfg, day, signals, reviews=None):
     account["budgets"] = budgets
     for row in signals:
         if row.action == "exit":
-            exits[key(row._asdict())] = row.invalidation
+            name = key(row._asdict())
+            p = positions.get(name)
+            if row.sleeve == "V" and p and day < pd.Timestamp(p["entry"]) + pd.DateOffset(months=3):
+                p["deferred"] = row.invalidation
+            else:
+                exits[name] = row.invalidation
     waiting = {key(o) for o in account["pending"]}
     kept = []
     for name, p in positions.items():

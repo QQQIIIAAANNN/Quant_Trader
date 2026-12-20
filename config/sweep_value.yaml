@@ -1,0 +1,4 @@
+entry_percentile: 0.30
+exit_percentile: 0.70
+quality_min: 4
+min_history: 252
