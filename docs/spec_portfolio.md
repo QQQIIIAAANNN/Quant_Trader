@@ -116,7 +116,7 @@
   - 拿掉每個策略
   - 拿掉價值陷阱防護
   - 拿掉組合回撤煞車
-  - LLM 複核：只用前瞻資料
+  - LLM 複核：只用訓練截止日之後的資料
 - 通過者寫成 `settings_paper.yaml` `version: 1`，更新 `scripts/daily.bat` 並提供單一啟動指令；之後每次換版都升版本號，日期與理由記在 `docs/strategy_selection.md`，舊版模擬結果保留。
 - 交接說明寫明舊模擬帳戶的處理方式，由使用者決定保留或重來。
 - **驗收**：`docs/strategy_selection.md` 有完整的選拔表、拆解表與上線決定；未通過的策略照實列出。
