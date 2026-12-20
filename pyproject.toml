@@ -14,12 +14,13 @@ dependencies = [
     "urllib3>=1.26",
     "anthropic>=2.19",
     "pydantic>=2.0",
+    "exchange-calendars>=4.13,<5",
     "tzdata; platform_system == 'Windows'",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
-forecast = ["exchange-calendars>=4.13,<5", "torch>=2.4", "einops", "safetensors", "huggingface_hub<1"]
+forecast = ["torch>=2.4", "einops", "safetensors", "huggingface_hub<1"]
 news = ["torch>=2.4", "transformers>=4.55,<5"]
 
 [build-system]
