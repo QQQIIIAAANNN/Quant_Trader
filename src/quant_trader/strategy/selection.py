@@ -2,17 +2,13 @@
 
 import pandas as pd
 
-from quant_trader.models import Candidate, Market, MarketData, Setup
+from quant_trader.models import Candidate, MarketData, Setup
 from quant_trader.signals.technical import CONDITION_COLUMNS
 from quant_trader.strategy.scoring import rank_candidates
 
 
 def select_candidates(data: MarketData, day: pd.Timestamp, held: set[str], settings: dict) -> list[Candidate]:
-    """technical.filters 全部成立 + technical.setups 任一成立（台股另需產業鏈強度 > 門檻、未被消息否決），依綜合評分排序。
-
-    min_strength 為 null 時不檢查產業鏈強度。
-    """
-    min_chain = settings["supply_chain"]["min_strength"]
+    """依技術條件篩選，按相對強度與籌碼排序。"""
     filters, setups = settings["technical"]["filters"], settings["technical"]["setups"]
 
     columns = [CONDITION_COLUMNS[name] for name in setups]
@@ -25,16 +21,11 @@ def select_candidates(data: MarketData, day: pd.Timestamp, held: set[str], setti
         setup = matched_setup({column: bars.at[day, column] for column in columns}, setups)
         if setup is None or pd.isna(bars.at[day, "atr"]):  # 剛上市、ATR 未齊備時無法設停損
             continue
-        chain = float(data.chain[ticker].get(day, 0.0))
-        if data.market is Market.TW and min_chain is not None and chain <= min_chain:
-            continue
         news = data.sentiment.get(ticker)
         if news is not None and news.at[day, "veto"]:
             continue
         factors[ticker] = {
-            "chain": chain,
             "chips": float(data.chips[ticker].get(day, 0.0)) if ticker in data.chips else 0.0,
-            "sentiment": float(news.at[day, "score"]) if news is not None else 0.0,
             "setup": setup,
             "atr": bars.at[day, "atr"],
         }

@@ -35,7 +35,7 @@
 | T24 | `backtest/sweep.py`、`config/sweep_etf_*.yaml` | 掃描支援任意參數（每組重算訊號）；進場型態可設定（新增趨勢型態）；ETF 20 年分階段校正（[backtest_etf.md](backtest_etf.md)） |
 | T25 | `signals/technical.py`、`signals/candles.py`、`strategy/selection.py`、`strategy/rules.py` | MACD 動能前提；布林、KD、K 線進場；訊號出場；個股 20 年校正（[backtest_stocks.md](backtest_stocks.md)） |
 | T26 | `backtest/dataset.py`、`data/market.py`、`signals/prices.py` | 回測共用單一資料快照；未上市標的略過；跨日價格比較容許下載誤差 |
-| T27 | `research/kronos/` | Kronos 零樣本 5 日預測評估：無穩定預測力，不接入策略（[backtest_kronos.md](backtest_kronos.md)） |
+| T27 | `legacy/research/kronos/` | Kronos 零樣本 5 日預測評估：無穩定預測力，不接入策略（[backtest_kronos.md](backtest_kronos.md)） |
 
 ## 下一步
 
@@ -75,7 +75,7 @@
 
 ### 擴大池與跨市場研究
 
-- 2026-12-20　新增 broad 獨立設定、權值優先名單、批次行情驗證、價格斷點處理、同條件對照及最新盤後掃描。單檔儀表板支援族群排行、代號查詢與各項實驗。見[重跑說明](../research/broad/README.md)。
+- 2026-12-20　新增 broad 獨立設定、權值優先名單、批次行情驗證、價格斷點處理、同條件對照及最新盤後掃描。單檔儀表板支援族群排行、代號查詢與各項實驗。見[重跑說明](../legacy/research/broad/README.md)。
 - 已完成[成交集中度、廣度、法人連買、相對強度與四項財報條件](backtest_broad.md)、[量價及籌碼聯合微調](backtest_kronos.md#10-量價籌碼與聯合微調)及[事件回看和前瞻核對](monitor.md#事件實際報酬)。資料分母、時間限制及負面結果均保留。尚缺長期歷史成分及判讀後到期事件，原策略與風控維持不變。
 
 ### SQLite 交易儀表板與 ETF 擴池

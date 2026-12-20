@@ -26,10 +26,6 @@ regime:
   risk_off_max: -2
   exposure_cap: { RISK_ON: 1.0, NEUTRAL: 0.6, RISK_OFF: 0.2 }
 
-supply_chain:
-  leader_ma: 50
-  leader_return_window: 20
-  min_strength: 0.0  # null：台股不檢查產業鏈強度
 
 technical:
   ma_short: 20
@@ -71,7 +67,7 @@ sentiment:
 
 scoring:
   rs_window: 60
-  weights: { relative_strength: 0.35, chain: 0.25, chips: 0.20, sentiment: 0.20 }
+  weights: { relative_strength: 0.6363636364, chips: 0.3636363636 }
 
 risk:
   risk_per_trade: 0.01

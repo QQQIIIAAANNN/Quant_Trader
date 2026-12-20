@@ -6,7 +6,7 @@ chips:
   enabled: false
 
 scoring:
-  weights: { relative_strength: 0.6363636364, chain: 0.0, chips: 0.0, sentiment: 0.3636363636 }
+  weights: { relative_strength: 1.0, chips: 0.0 }
 
 technical:
   filters: []    # trend 已是唯一進場型態
@@ -15,8 +15,6 @@ technical:
   ma_long: 200
   ma_slope_window: 20
 
-supply_chain:
-  min_strength: null
 
 risk:
   risk_per_trade: 0.02

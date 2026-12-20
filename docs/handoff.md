@@ -84,7 +84,7 @@
 ### H1　Kronos 機率分佈訊號檢驗（研究，不改策略）
 
 - **背景**：上次只測了多條取樣路徑平均後的單點預測。Kronos 能產生多條未來路徑，價值可能在機率分佈，而不是點預測。
-- **範圍**：只改 `research/kronos/`、`docs/backtest_kronos.md`。
+- **範圍**：只改 `legacy/research/kronos/`、`docs/backtest_kronos.md`。
 - **工作**：
   1. 修改 `forecast.py`：每次預測保留所有取樣路徑，例如 `sample_count=32`，可能要繞過 `KronosPredictor.predict_batch` 的平均，直接呼叫 `auto_regressive_inference`。輸出以下欄位：
      - 上漲機率 `p_up`：第 5 日收盤高於今日的路徑比例
@@ -115,7 +115,7 @@
 
 ### H3　擴大股票池（已完成第一階段）
 
-選入台股 1,118 檔、美股 3,126 檔。使用 2024 年起行情，另存最新資料供盤後掃描。已完成同期間原始 18 檔與擴大池對照、族群輪動、事件回看及原 18 檔量價籌碼微調與財報過濾。見[研究報告](backtest_broad.md)和[操作說明](../research/broad/README.md)。新頁在執行 report 後重建 dashboard 即可內嵌。每日模擬盤未擴池。
+選入台股 1,118 檔、美股 3,126 檔。使用 2024 年起行情，另存最新資料供盤後掃描。已完成同期間原始 18 檔與擴大池對照、族群輪動、事件回看及原 18 檔量價籌碼微調與財報過濾。見[研究報告](backtest_broad.md)和[操作說明](../legacy/research/broad/README.md)。新頁在執行 report 後重建 dashboard 即可內嵌。每日模擬盤未擴池。
 
 長期仍需各期成分股、下市資訊和更早的還原行情，才能用 2007–2016 校正、2017 年起驗證。事件前瞻尚待到期。
 

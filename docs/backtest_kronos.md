@@ -70,8 +70,8 @@ git clone https://github.com/shiyu-coder/Kronos.git ../Kronos
 pip install torch einops safetensors "huggingface_hub<1.0"
 HF_HUB_DISABLE_XET=1 python -c "from huggingface_hub import snapshot_download as d; [d(f'NeoQuasar/{m}', local_dir=f'../kronos_weights/{m}') for m in ['Kronos-Tokenizer-base', 'Kronos-base']]"
 export KRONOS_DIR=../Kronos KRONOS_WEIGHTS=../kronos_weights
-python research/kronos/forecast.py Kronos-base 64 4 2025-08-01 2026-11-20 reports/base_recent.parquet
-python research/kronos/evaluate.py reports/base_recent.parquet
+python legacy/research/kronos/forecast.py Kronos-base 64 4 2025-08-01 2026-11-20 reports/base_recent.parquet
+python legacy/research/kronos/evaluate.py reports/base_recent.parquet
 ```
 
 - 需要先跑過回測，`data/cache` 內才有快照資料。
@@ -80,8 +80,8 @@ python research/kronos/evaluate.py reports/base_recent.parquet
 ## 7. H1 機率分佈實驗
 
 ```bash
-python research/kronos/forecast.py Kronos-base 64 32 2025-08-01 2026-11-20 reports/base_distribution.parquet
-python research/kronos/evaluate.py reports/base_distribution.parquet
+python legacy/research/kronos/forecast.py Kronos-base 64 32 2025-08-01 2026-11-20 reports/base_distribution.parquet
+python legacy/research/kronos/evaluate.py reports/base_distribution.parquet
 ```
 
 - 使用第 6 節環境與相同固定快照。可使用開始日前的 64 日視窗暖身，訊號與五日結果都必須落在指定期間內。每檔從區間首個可用交易日起每五日一次。模型時間欄位以平日近似，評分按實際有成交的交易日。此取樣起點與舊版不同，比較時需用同批預測的平均訊號。
@@ -194,11 +194,11 @@ python research/kronos/evaluate.py reports/base_distribution.parquet
 | 美股 | 加量價 | 59.41% → 56.44% | 0.24418 | 0.782% → 0.743% | 0.3209 |
 | 美股 | 加量價與籌碼 | 60.40% → 56.44% | 0.24418 | 0.781% → 0.744% | 0.3201 |
 
-完整模型未校準方向在台股多答對 4 筆、美股多 1 筆。校準後美股的模型權重為零，全部回到 60.32% 的校準期基準率，失去個股排序能力。完整模型方向 Brier 在台、美校準後為 0.25608、0.24737，均退步。量價模型的校準後波動 MAE 略低於再加籌碼的版本。保留期同日樣本相關，沒有更動買賣、ATR、停損或原本 K 線區間。見[重跑與重播方式](../research/broad/README.md)。
+完整模型未校準方向在台股多答對 4 筆、美股多 1 筆。校準後美股的模型權重為零，全部回到 60.32% 的校準期基準率，失去個股排序能力。完整模型方向 Brier 在台、美校準後為 0.25608、0.24737，均退步。量價模型的校準後波動 MAE 略低於再加籌碼的版本。保留期同日樣本相關，沒有更動買賣、ATR、停損或原本 K 線區間。見[重跑與重播方式](../legacy/research/broad/README.md)。
 
 ## 11. 個股與大盤的二十年回放
 
-**加入大盤未穩定提高方向準確率。** 大盤下跌期間確實有較多股票下跌，但不能從當下大盤已跌就推斷接下來還會下跌。保留研究機率與波動對照，不用於買賣、停損或部位大小。[重跑與權重安裝](../research/indexed/README.md)
+**加入大盤未穩定提高方向準確率。** 大盤下跌期間確實有較多股票下跌，但不能從當下大盤已跌就推斷接下來還會下跌。保留研究機率與波動對照，不用於買賣、停損或部位大小。[重跑與權重安裝](../legacy/research/indexed/README.md)
 
 ### 訓練與驗證
 
@@ -241,7 +241,7 @@ python research/kronos/evaluate.py reports/base_distribution.parquet
 
 ## 12. 單一模型的波段月調倉
 
-**主要目標改為月末長倉的相對排名。** 共享一個 Kronos-base 和一組 rank 4 微調參數，讓同一輸出層同時計算台美大盤、個股的 5、20、60 日上漲機率及個股相對強度。每日每市場只給一筆指數標籤。股價方向與同市場未來報酬百分位分別計算損失。排名目標是次日開盤至第 21 個交易日開盤的相對報酬，實際調倉採日曆月。[重跑與月末輸出](../research/joint/README.md)
+**主要目標改為月末長倉的相對排名。** 共享一個 Kronos-base 和一組 rank 4 微調參數，讓同一輸出層同時計算台美大盤、個股的 5、20、60 日上漲機率及個股相對強度。每日每市場只給一筆指數標籤。股價方向與同市場未來報酬百分位分別計算損失。排名目標是次日開盤至第 21 個交易日開盤的相對報酬，實際調倉採日曆月。[重跑與月末輸出](../legacy/research/joint/README.md)
 
 ### 資料與比較
 
@@ -279,7 +279,7 @@ python research/kronos/evaluate.py reports/base_distribution.parquet
 
 ## 13. 純技術預測與權重驗證
 
-[重跑與使用](../research/joint/README.md#收盤技術預測獨立驗收) · [參數](../config/technical.yaml)
+[重跑與使用](../legacy/research/joint/README.md#收盤技術預測獨立驗收) · [參數](../config/technical.yaml)
 
 維持同一份 Kronos-base 和一組低秩參數。個股主目標改為當日收盤到第 20 個交易日收盤的同市場報酬百分位。大盤和個股另輸出 5、20、60 日上漲機率。未使用報酬率最高的交易策略挑選指標，亦未將預測連動買賣、停損、基本面或消息面。
 

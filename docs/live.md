@@ -2,7 +2,7 @@
 
 ## 啟動與更新
 
-在專案根目錄執行。沿用原有虛擬環境與 [擴大池固定快照](../research/broad/README.md)，已下載快照時可省略第一行。
+在專案根目錄執行。沿用原有虛擬環境與 [擴大池固定快照](../legacy/research/broad/README.md)，已下載快照時可省略第一行。
 
 ```bash
 python -m research.broad.snapshot

@@ -41,7 +41,6 @@ def parameters(profile):
         groups = load_yaml(CONFIG_DIR / "etf_pool.yaml")
         universe["chains"] = {}
         universe["news_queries"] = {}
-        settings["supply_chain"]["enabled"] = False  # 原 ETF 產業鏈權重為零
         for sector, members in groups.items():
             if universe["news_queries"].keys() & members.keys():
                 raise ValueError("ETF 名單重複")

@@ -1,8 +1,7 @@
 # 與 stocks 共用技術與風控設定。產業分類只用於分組和持倉上限。
-supply_chain: {enabled: false, min_strength: null}
 chips: {enabled: false}
 scoring:
-  weights: {relative_strength: 1.0, chain: 0.0, chips: 0.0, sentiment: 0.0}
+  weights: {relative_strength: 1.0, chips: 0.0}
 data:
   panel_dir: data/broad
   reports_dir: reports/broad

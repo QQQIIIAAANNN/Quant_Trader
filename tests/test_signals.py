@@ -135,7 +135,7 @@ def test_classify_thresholds(regime_params):
 
 
 def test_chain_strength_range(etf_profile):
-    params = etf_profile[0]["supply_chain"]
+    params = dict(leader_ma=50, leader_return_window=20)
     days = pd.bdate_range("2020-01-01", periods=80)
     up = pd.Series(np.linspace(100, 150, 80), index=days)
     down = pd.Series(np.linspace(150, 100, 80), index=days)

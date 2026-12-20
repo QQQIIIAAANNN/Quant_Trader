@@ -2,11 +2,11 @@
 
 目標是波段持有、月初換股、只做多。月調倉與每日模擬帳戶分開驗證。現有 `paper` 仍按收盤價檢查 ATR 停損，下一交易日開盤執行。新研究不會覆蓋原帳戶、觸發券商委託或更動 Kronos-base。
 
-另見 [Kronos-base 月末排名](../research/joint/README.md)。兩份研究的股票池、期間、續抱及成本模型不同，不能直接用報酬差推論模型的增益。
+另見 [Kronos-base 月末排名](../legacy/research/joint/README.md)。兩份研究的股票池、期間、續抱及成本模型不同，不能直接用報酬差推論模型的增益。
 
 ## 如何使用
 
-沿用原個股的固定快取和 [broad 批次快照](../research/broad/README.md)。先備好 [交易總覽](live.md) 的 `data/dashboard.sqlite`，再執行下列指令。
+沿用原個股的固定快取和 [broad 批次快照](../legacy/research/broad/README.md)。先備好 [交易總覽](live.md) 的 `data/dashboard.sqlite`，再執行下列指令。
 
 ```bash
 python -m research.swing

@@ -98,16 +98,14 @@ def test_account_starts_when_instrument_is_listed(synthetic_data):
     assert result.equity.index[0] == data.calendar[300]
 
 
-def test_chain_filter_can_be_disabled(synthetic_data):
+def test_chain_strength_cannot_change_trades(synthetic_data):
     dataset, settings = synthetic_data
     data = dataset[Market.TW]
     weak_chain = {t: pd.Series(-1.0, index=data.calendar) for t in data.bars}
     weak = replace(data, chain=weak_chain)
     start, end = data.calendar[210], data.calendar[-1]
-    with_filter = apply_overrides(settings, {"supply_chain.min_strength": 0.0})
-    assert not simulate(weak, with_filter, start, end, 100_000).trades
-    no_filter = apply_overrides(settings, {"supply_chain.min_strength": None})
-    assert simulate(weak, no_filter, start, end, 100_000).trades
+    baseline = simulate(data, settings, start, end, 100_000).trades
+    assert baseline and simulate(weak, settings, start, end, 100_000).trades == baseline
 
 
 def test_filters_must_all_hold(synthetic_data):

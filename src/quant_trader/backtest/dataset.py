@@ -13,8 +13,6 @@ from quant_trader.models import Market, MarketData
 from quant_trader.signals import regime, technical
 from quant_trader.signals.chips import chip_score
 from quant_trader.signals.sentiment import daily_sentiment, load_scores
-from quant_trader.signals.supply_chain import chain_strength
-from quant_trader.signals.timing import align_next_day, align_same_day
 
 
 @dataclass
@@ -100,7 +98,6 @@ def build_market_data(
     components = regime.component_scores(us_index, tw_index, macro, settings["regime"])
     regimes = regime.classify(regime.regime_score(components, calendar, market), settings["regime"])
 
-    chain_series = _chain_series(bars, universe, settings, calendar, market)
     tickers = [t for t in tradable_tickers(universe) if market_of(t) is market]
     if settings.get("data", {}).get("panel_dir"):
         tickers = [t for t in tickers if t in bars]
@@ -109,7 +106,7 @@ def build_market_data(
         calendar=calendar,
         bars={t: _prepare_bars(bars[t], calendar, settings) for t in tickers},
         regime=regimes,
-        chain={t: _max_chain(t, chain_series, universe, calendar) for t in tickers},
+        chain={},
         primary_chain={t: next(iter(chains_of(t, universe)), None) for t in tickers},
         benchmark=bars[settings["backtest"]["benchmarks"][market.value]]["close"].reindex(calendar),
         chips={
@@ -149,23 +146,3 @@ def _prepare_bars(ohlcv: pd.DataFrame, calendar: pd.DatetimeIndex, settings: dic
         frame["price_break"] = frame.price_break.eq(True)
     frame[technical.SIGNAL_COLUMNS] = frame[technical.SIGNAL_COLUMNS].eq(True)
     return frame
-
-
-def _chain_series(bars, universe, settings, calendar, market) -> dict[str, pd.Series]:
-    """各產業鏈強度，對齊到市場日曆（台股只能用前一個美股交易日）。"""
-    if not settings["supply_chain"].get("enabled", True):
-        return {key: pd.Series(0., index=calendar) for key in universe["chains"]}
-    align = align_next_day if market is Market.TW else align_same_day
-    return {
-        chain_id: align(
-            chain_strength({t: bars[t]["close"] for t in chain["leaders"]}, settings["supply_chain"]), calendar
-        ).fillna(0.0)
-        for chain_id, chain in universe["chains"].items()
-    }
-
-
-def _max_chain(ticker: str, chain_series: dict[str, pd.Series], universe: dict, calendar) -> pd.Series:
-    series = [chain_series[c] for c in chains_of(ticker, universe)]
-    if not series:
-        return pd.Series(0.0, index=calendar)
-    return pd.concat(series, axis=1).max(axis=1)
