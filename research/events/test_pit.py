@@ -1,5 +1,6 @@
 import pandas as pd
 import pytest
+
 from quant_trader.data import fundamentals as f
 from quant_trader.data.filings import dates
 
@@ -83,3 +84,18 @@ def test_sec():
             rows, [("2020-06-01", 2), ("2022-01-01", 3)], f.local("2021-01-01")
         ).eps_diluted
     ) == [3, 7]
+
+
+def test_report_release_time_and_revision():
+    reports = [
+        dict(
+            date="2021-03-31", type="EPS", value=1, published_at="2021-04-09T04:00:00Z"
+        ),
+        dict(date="2021-03-31", type="EPS", value=2, published_at="2021-04-15"),
+    ]
+    rows = f.taiwan("X", "FinancialStatements", reports, {})
+    assert rows.available_at.tolist() == [
+        f.local("2021-04-09 12:00"),
+        f.local("2021-04-15 23:59:59"),
+    ]
+    assert rows.EPS.tolist() == [1, 2]

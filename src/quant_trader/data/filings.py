@@ -2,10 +2,9 @@
 
 import re
 
-
 import pandas as pd
-
 from bs4 import BeautifulSoup
+
 from quant_trader.config import resolve_path
 
 ROOT = resolve_path("data/fundamentals")

@@ -8,7 +8,7 @@ import pandas as pd
 import requests
 
 from quant_trader.data.chips import FINMIND_URL, _auth_headers
-from quant_trader.data.events import ciks, get_json, universe, local
+from quant_trader.data.events import ciks, get_json, local, universe
 from quant_trader.data.filings import ROOT, cached_dates
 
 DATASETS = {
@@ -34,8 +34,13 @@ def taiwan(symbol, kind, rows, dates):
     if frame.empty:
         raise ValueError("來源無資料")
     if kind in ("BalanceSheet", "FinancialStatements", "CashFlowsStatement"):
+        if "published_at" in frame:
+            frame["published_at"] = frame.published_at.fillna("")
         frame = frame.pivot_table(
-            index="date", columns="type", values="value", aggfunc="last"
+            index=["date", "published_at"] if "published_at" in frame else "date",
+            columns="type",
+            values="value",
+            aggfunc="last",
         ).reset_index()
     result = []
     for row in frame.to_dict("records"):
@@ -51,8 +56,10 @@ def taiwan(symbol, kind, rows, dates):
         else:
             day = dates.get(period) if period.year >= 2015 else deadline(period)
         stamp = row.get("published_at")
-        if pd.notna(stamp):
+        if pd.notna(stamp) and stamp != "":
             available = local(stamp)
+            if len(str(stamp)) == 10:
+                available += pd.Timedelta(hours=23, minutes=59, seconds=59)
         elif day is not None:
             available = local(day) + pd.Timedelta(hours=23, minutes=59, seconds=59)
         else:
@@ -129,7 +136,7 @@ def adjust_eps(frame, splits, cutoff):
         adjusted = frame[col].astype(float).copy()
         for stamp, ratio in splits:
             effective = local(stamp)
-            if ratio <= 0:
+            if pd.isna(effective) or pd.isna(ratio) or ratio <= 0:
                 raise ValueError("拆股倍數錯誤")
             if effective <= cutoff:
                 adjusted.loc[frame.available_at < effective] /= ratio
@@ -142,7 +149,11 @@ def load(market, symbols, as_of):
     cutoff = local(as_of)
     frames = []
     for symbol in dict.fromkeys(symbols):
-        if Path(symbol).name != symbol:
+        if (
+            Path(symbol).name != symbol
+            or symbol in {"", ".."}
+            or market not in ("TW", "US")
+        ):
             raise ValueError(symbol)
         folder = ROOT / market / symbol
         for path in folder.glob("*.parquet"):

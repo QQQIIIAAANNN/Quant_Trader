@@ -4,10 +4,11 @@ import json
 import re
 
 import pandas as pd
+
 from quant_trader.config import resolve_path
 from quant_trader.data.events import connect, local, universe
 from quant_trader.strategy.event import ZONES
-from research.events.study import prices_for, study, net, evaluate
+from research.events.study import evaluate, net, prices_for, study
 
 KEYS = [
     "market",
@@ -159,7 +160,7 @@ def main():
     folder = resolve_path("reports/events")
     folder.mkdir(parents=True, exist_ok=True)
     db = connect()
-    raw = pd.read_sql_query("SELECT * FROM raw JOIN links USING(event_id)", db)
+    raw = pd.read_sql_query("SELECT * FROM observed", db)
     prices = {m: prices_for(m) for m in ZONES}
     for market in ZONES:
         pool = universe()[market]

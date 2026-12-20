@@ -1,5 +1,6 @@
 """收盤後獨立執行。每份原文只留第一次觀測。"""
 
+import argparse
 import hashlib
 import json
 import os
@@ -14,7 +15,6 @@ import requests
 
 from quant_trader.config import CONFIG_DIR, load_yaml, resolve_path
 from quant_trader.data.news import TAIPEI, fetch_news, news_query
-import argparse
 from quant_trader.monitor import roc_date
 from quant_trader.monitor.events import API
 
@@ -29,6 +29,11 @@ def connect():
     CREATE TABLE IF NOT EXISTS raw(event_id TEXT PRIMARY KEY, type TEXT, published_at TEXT,
         first_seen_at TEXT, source TEXT, fields TEXT);
     CREATE TABLE IF NOT EXISTS links(event_id TEXT, market TEXT, symbol TEXT, PRIMARY KEY(event_id, market, symbol));
+    CREATE TABLE IF NOT EXISTS linked_at(event_id TEXT,market TEXT,symbol TEXT,seen TEXT,
+        PRIMARY KEY(event_id,market,symbol));
+    CREATE VIEW IF NOT EXISTS observed AS
+        SELECT event_id,type,symbol,market,published_at,coalesce(seen,first_seen_at) AS first_seen_at,source,fields
+        FROM raw JOIN links USING(event_id) LEFT JOIN linked_at USING(event_id,market,symbol);
     CREATE TABLE IF NOT EXISTS facts(event_id TEXT PRIMARY KEY, extracted_at TEXT, payload TEXT);
     """)
     return db
@@ -40,7 +45,8 @@ def local(value):
 
 
 def save(db, market, symbol, kind, published, source, identity, fields):
-    if not identity or local(published) > pd.Timestamp.now(TAIPEI):
+    observed = datetime.now(TAIPEI)
+    if not identity or pd.isna(published) or local(published) > observed:
         raise ValueError("無識別碼或發布時間在未來")
     key = hashlib.sha256(identity.encode()).hexdigest()
     with db:
@@ -50,12 +56,19 @@ def save(db, market, symbol, kind, published, source, identity, fields):
                 key,
                 kind,
                 local(published).isoformat(),
-                datetime.now(TAIPEI).isoformat(),
+                observed.isoformat(),
                 source,
                 json.dumps(fields, ensure_ascii=False),
             ),
         )
-        db.execute("INSERT OR IGNORE INTO links VALUES(?,?,?)", (key, market, symbol))
+        added = db.execute(
+            "INSERT OR IGNORE INTO links VALUES(?,?,?)", (key, market, symbol)
+        )
+        if added.rowcount:
+            db.execute(
+                "INSERT INTO linked_at VALUES(?,?,?,?)",
+                (key, market, symbol, observed.isoformat()),
+            )
     return key
 
 
@@ -65,7 +78,7 @@ def load(market, start, end):
         result = pd.read_sql_query(
             """SELECT event_id,type,symbol,published_at,first_seen_at,source,
             CASE WHEN extracted_at <= ? THEN json_set(fields,'$.facts',json(payload)) ELSE fields END fields
-            FROM raw JOIN links USING(event_id) LEFT JOIN facts USING(event_id)
+            FROM observed LEFT JOIN facts USING(event_id)
             WHERE market=? AND first_seen_at BETWEEN ? AND ? ORDER BY first_seen_at,event_id,symbol""",
             db,
             params=[
@@ -248,7 +261,12 @@ def main():
             for s in ss
         ]
         for s, job in jobs:
-            ingest("RSS " + s, (row for _ in [0] for row in job.result()))
+            try:
+                batch = job.result()
+            except (requests.RequestException, ValueError, SyntaxError) as exc:
+                failures.append(("RSS " + s, type(exc).__name__))
+                continue
+            ingest("RSS " + s, batch)
     print(
         datetime.now(TAIPEI),
         db.execute("SELECT source,count(*) FROM raw GROUP BY source").fetchall(),
