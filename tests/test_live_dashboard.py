@@ -112,3 +112,19 @@ def test_quote_tickers_use_existing_universe_only(database):
     assert read(database, "quote", ticker="0050.TW") == "0050.TW"
     with pytest.raises(ValueError):
         read(database, "quote", ticker="other")
+
+
+def test_swing_history_is_isolated_and_filtered(tmp_path):
+    path = tmp_path / "swing.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE results(market,pool,sample,method,stop);
+            INSERT INTO results VALUES ('US','stocks','in_sample','ma','close'),
+                ('TW','stocks','in_sample','ma','close'), ('US','stocks','in_sample','ma','none');
+            CREATE TABLE trades AS SELECT * FROM results;
+        """)
+    params = dict(market="US", pool="stocks", sample="in_sample", method="ma", stop="close")
+    result = server.swing_query(path, params)
+    assert len(result["results"]) == 2 and result["trades"] == [params]
+    with pytest.raises(ValueError):
+        server.swing_query(path, dict(params, pool="' OR 1=1 --"))

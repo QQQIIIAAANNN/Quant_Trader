@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>月調倉研究 · Quant Trader</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f8;color:#142f42;font:14px/1.6 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1180px;margin:auto;padding:0 3%}
+header{background:#102e40;color:white}header>div,.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+header>div{min-height:60px;letter-spacing:1px}a{color:#9feedd;text-decoration:none}
+h1{font-size:25px}h2{font-size:17px;margin:0}
+p,small{font-size:13px;color:#546e80;margin:6px 0}
+section{padding:16px 18px;background:white;border:1px solid #dbe5eb;border-radius:12px;margin-bottom:18px}
+select,input,button{border-radius:6px;background:white;padding:7px 10px;color:inherit;font:inherit;border:1px solid #cadbe3;max-width:100%}
+button,select{cursor:pointer}button{border:0;background:none;color:#006c66;font-weight:bold;padding:3px}
+.scroll{overflow:auto;max-height:630px;margin-top:12px}
+table{border-collapse:collapse;text-align:right;width:100%;white-space:nowrap;font-size:13px}
+td,th{padding:7px 10px;border-bottom:1px solid #e2ebef}th{position:sticky;top:0;background:#ebf2f5;color:#546e80}
+td:first-child,th:first-child{text-align:left}
+tr[data-on=true]{background:#ddf6ef}tbody tr:hover{background:#f1f7f8}
+#warning{color:#88540e;background:#fff5e1;padding:9px 14px;border-radius:7px;margin:0 0 14px}
+#basis{font-weight:600;color:#006c66}#choices{display:flex;gap:8px;flex-wrap:wrap}
+#fills td:nth-child(3){font-weight:600}
+@media(max-width:640px){section{padding:12px}td,th{padding:6px}h1{margin-bottom:0}#choices{margin-bottom:12px}}
+</style>
+<header><div><strong>QUANT TRADER</strong><a href="/">← 交易總覽</a></div></header>
+<main>
+<div class="row"><h1>月調倉研究</h1><div id="choices">
+<select id="market" aria-label="市場"><option value="TW">台股</option><option value="US">美股</option></select>
+<select id="scope" aria-label="名單與期間"><option value="broad">擴大池 · 2025 至 2026/11</option>
+<option value="stocks">原個股 · 2017 至 2026/11</option><option value="train">原個股 · 2007 至 2016</option></select>
+</div></div>
+<p id="warning">只做多，依前月底資料在月初開盤換股。期後名單有存活者偏差。盤中停損採日 K 近似，跳空和停牌可能使損失超過 8%。此研究不會改變每日模擬帳戶。</p>
+<section>
+<div class="row"><h2>進場與停損比較</h2><span id="basis"></span></div>
+<p>先篩選近 6、12 個月皆上漲且成交值足夠的標的，依平均漲幅排序，最多持有 8 檔。點選進場規則可查成交。</p>
+<div class="scroll"><table><thead><tr><th>進場規則</th><th>固定停損</th><th>累積報酬</th><th>年化報酬</th><th>最大回撤</th><th>Sharpe</th><th>平均曝險</th><th>平倉勝率</th><th>平倉筆數</th><th>停損筆數</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>勝率僅計已平倉且扣除成本後獲利的比例。曝險偏低可能使回撤變小。未平倉部位按市價計入報酬。</p>
+</section>
+<section>
+<div class="row"><h2 id="title">逐筆成交</h2><input id="search" type="search" placeholder="篩選代號或停損" aria-label="篩選成交"></div>
+<p id="rule"></p><p id="audit"></p>
+<div class="scroll"><table><thead><tr><th>成交日</th><th>方向</th><th>代號</th><th>原因</th><th>股數</th><th>成交價</th><th>停損線</th><th>停損價差</th><th>成本</th><th>平倉淨損益</th></tr></thead><tbody id="fills"></tbody></table></div>
+<small>停損價差為成交價相對停損線的變動。價格與股數採回測還原單位，無法直接作為委託價。月初賣出優先於買入，盤中停損後等下次月調倉再評估。</small>
+</section></main>
+<script>
+const $=id=>document.getElementById(id),num=(v,d=2)=>v==null?'—':v.toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d}),pct=v=>v==null?'—':num(v*100)+'%';
+const methods={momentum:'月動能',breakout:'加放量突破',ma:'加均線交叉',rsi:'加 RSI 回升',rotation:'月調倉',stop:'停損'};
+const stops={none:'無',close:'收盤 8%',intraday:'盤中 8%','-':'—'};
+const rules={momentum:'按 120、240 個交易日的平均報酬排名。',breakout:'近 20 日曾放量突破先前 55 日高點。月底跌破先前 20 日低點則汰換。',ma:'近 20 日 MA20 上穿 MA60，月底仍在上方。轉弱則汰換。',rsi:'近 20 日 RSI14 由下往上穿越 30。跌回 30 或近期跌破 70 則汰換。'};
+let method='momentum',stop='intraday',trades=[],version=0;
+function row(box,values){
+ const tr=$(box).insertRow();
+ for(const value of values)tr.insertCell().textContent=value;
+ return tr;
+}
+function showTrades(){
+ $('fills').replaceChildren();
+ const term=$('search').value.trim().toUpperCase();
+ for(const t of trades){
+  if(!(t.ticker+' '+methods[t.reason]).includes(term))continue;
+  row('fills',[t.day.slice(0,10),t.side==='BUY'?'買進':'賣出',t.ticker,methods[t.reason],num(t.shares,0),num(t.price),num(t.level),t.reason==='stop'?pct(t.price/t.level-1):'—',num(t.cost),num(t.pnl)]);
+ }
+ if(!$('fills').rows.length)row('fills',['無符合成交']);
+}
+function audit(){
+ const profits=new Map(),stopped=trades.filter(t=>t.reason==='stop');
+ let total=0;
+ for(const t of trades.filter(t=>t.side==='SELL')){
+  total+=t.pnl;profits.set(t.ticker,(profits.get(t.ticker)||0)+t.pnl);
+ }
+ const leader=[...profits].sort((a,b)=>b[1]-a[1])[0];
+ const concentration=leader&&leader[1]>0?'　·　最大貢獻 '+leader[0]+' '+num(leader[1],0):'';
+ const gaps=stopped.filter(t=>t.price<t.level*.99999);
+ const worst=gaps.length?'，最差單筆較買價 '+pct(Math.min(...gaps.map(t=>.92*t.price/t.level-1)))+'（未扣費）':'';
+ const loss=stopped.length?'　·　'+gaps.length+' 筆低於停損線成交'+worst:'';
+ $('audit').textContent='已實現淨損益 '+num(total,0)+($('market').value==='TW'?' TWD':' USD')+concentration+loss;
+}
+async function load(){
+ const token=++version,market=$('market').value,scope=$('scope').value;
+ const pool=scope==='broad'?'broad':'stocks',sample=scope==='train'?'in_sample':'out_of_sample';
+ $('audit').textContent='';$('rows').replaceChildren();$('fills').replaceChildren();trades=[];$('basis').textContent='讀取中…';
+ try{
+  const response=await fetch('/api/swing?'+new URLSearchParams({market,pool,sample,method,stop}));
+  const data=await response.json();if(token!==version)return;
+  if(!response.ok)throw Error();
+  const bench=market==='TW'?'0050':'SPY';
+  for(const r of data.results){
+   const passive=r.method==='benchmark';
+   const tr=row('rows',[passive?bench:'',stops[r.stop],pct(r.total),pct(r.cagr),pct(r.drawdown),num(r.sharpe),pct(r.exposure),pct(r.wins),r.exits??'—',r.stops??'—']);
+   if(passive)continue;
+   const b=document.createElement('button');b.textContent=methods[r.method];tr.cells[0].append(b);
+   b.onclick=()=>{method=r.method;stop=r.stop;$('search').value='';load()};
+   tr.dataset.on=r.method===method&&r.stop===stop;
+  }
+  $('basis').textContent='基準 '+bench+(scope==='train'&&market==='TW'?' · 2009 年起有報價':'');
+  $('title').textContent=methods[method]+'　·　'+stops[stop]+' 停損';
+  $('rule').textContent=rules[method]+' 不再符合動能、流動性或排名條件也會汰換。';
+  trades=data.trades;audit();showTrades();
+ }catch(e){if(token===version)$('basis').textContent='研究資料讀取失敗，請重新整理'}
+}
+$('search').oninput=showTrades;$('choices').onchange=load;load();
+</script></html>

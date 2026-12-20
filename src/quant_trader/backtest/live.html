@@ -26,9 +26,23 @@ header span{color:#c4dfe3}
 #quoteFields b{display:block;font-size:16px}
 #quoteSource{margin:10px 0;color:var(--muted)}
 #quoteInfo{min-height:25px}
-#quoteChart{height:280px}
+#quoteChart{height:235px}
+#riskPanel{margin:14px 0;padding:13px 16px;background:#f1f7f8;border-radius:9px;border-left:4px solid #77a7ae}
+#riskPanel[data-side=down]{background:#fff5e1;border-color:#be7e25}
+#riskPanel[data-side=up]{background:#e4f6f0;border-color:#208479}
+#riskPanel h2{font-size:15px}
+#riskState{font-weight:650}
+#riskEvents>div{border-top:1px solid var(--line);padding:7px 0}
+#riskEvents{max-height:180px;overflow:auto}
+#riskEvents small{display:block}
+#riskNote{margin-top:5px}
+#riskPanel details{background:transparent;padding:5px 0 0;border:0;font-size:13px}
 #quoteState{white-space:normal}
 #quoteError{color:#934c15}
+#stopForm{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:8px 0}
+#stopForm input{display:block;width:116px}
+#stopStatus{font-weight:650;overflow-wrap:anywhere}
+#stopStatus[data-hit=true]{color:#934c15}
 @media(max-width:840px){#quotes{grid-template-columns:minmax(0,1fr)}#quoteList{max-height:140px}}
 @media(max-width:560px){body #tabs{gap:10px;justify-content:space-between}body #tabs button{font-size:13px;padding-inline:0}#quoteChart{height:215px}}
 h1,h2,p{margin:0}h1{font-size:25px}h2{font-size:17px}
@@ -113,7 +127,7 @@ footer{margin:22px 0 32px}
  .link{font-size:14px;padding:0}#date{min-width:120px}
 }
 </style>
-<header><div><strong><svg width="25" height="26" viewBox="0 0 25 26" fill="none" stroke="#72ecd3" stroke-width="2"><path d="M4 7v17M12 1v18M20 4v17"/><path fill="#72ecd3" d="M2 11h4v8H2zm16-3h4v8h-4z"/><path d="M10 5h4v10h-4z"/></svg>QUANT TRADER</strong><div class="tools"><span>純多頭研究　／　台美市場</span><a __REPORT__ href="/research">量化研究與預測 ↗</a></div></div></header>
+<header><div><strong><svg width="25" height="26" viewBox="0 0 25 26" fill="none" stroke="#72ecd3" stroke-width="2"><path d="M4 7v17M12 1v18M20 4v17"/><path fill="#72ecd3" d="M2 11h4v8H2zm16-3h4v8h-4z"/><path d="M10 5h4v10h-4z"/></svg>QUANT TRADER</strong><div class="tools"><span>純多頭研究　／　台美市場</span><a __REPORT__ href="/research">量化研究與預測 ↗</a><a __SWING__ href="/swing">月調倉研究 ↗</a></div></div></header>
 <main>
 <div class="row top">
 <div><h1 id="title">交易總覽</h1><p id="period">正在查詢資料庫…</p></div>
@@ -140,8 +154,22 @@ footer{margin:22px 0 32px}
 <div id="quoteData" hidden>
 <div class="row"><div><strong id="quotePrice"></strong><b id="quoteDiff"></b></div><span id="quoteState" class="badge dim"></span></div>
 <p id="quoteTime"></p><div id="quoteFields"></div>
+<div id="riskPanel">
+<div class="row"><h2>盤中異常偵測</h2><span id="riskState" role="status"></span></div>
+<p id="riskNote"></p><div id="riskEvents"></div>
+<details><summary>偵測條件與限制</summary><p id="riskRule"></p>
+<p>最近 5 分鐘均量與之前 10 分鐘的每分鐘成交量中位數相比。零量或缺值不評量，量比僅供佐證。一般盤收盤後，以同日收盤價核對漲跌幅是否仍達原門檻。盤後事件不回套當日收盤。</p>
+<p>只供複核持股風險。消息與基本面另行分析，盤中訊號不觸發買賣或更動月調倉計畫。</p></details>
+</div>
+<details id="stopBox"><summary>做多停損模擬　·　設定持倉成本與跌幅</summary>
+<form id="stopForm">
+<label>每股成本<input id="entryCost" type="number" min="0.000001" step="any" required></label>
+<label>停損跌幅 (%)<input id="stopLoss" type="number" min="0.01" max="99.99" step="0.01" required value="8"></label>
+<button type="submit">開始觀察</button><button id="stopReset" type="button">清除</button>
+</form><div id="stopStatus" role="status"></div>
+<small>只監看目前選股的一般盤。切換標的、隱藏分頁或暫停更新會漏掉行情。觸價後以收到的下一筆新報價模擬出場，未扣成本。重新整理即清除，不會送單。</small></details>
 <p id="quoteInfo"></p>
-<canvas id="quoteChart" aria-label="一般交易時段分時價格走勢"></canvas>
+<canvas id="quoteChart" aria-label="分時走勢與異常時點"></canvas>
 </div>
 <p id="quoteSource"></p><small>報價只供觀察。最新成交價和歷史回測的含息還原價基準不同。資料不會寫回回測、預測或下單流程。</small>
 </section></div>
@@ -208,7 +236,7 @@ function show(v){
  for(const id of ['cards','sync','profiles','latest','date','disclaimer'])$(id).hidden=live;
  $('bias').hidden=live||profile!=='broad';
  $('title').textContent=live?'盤中報價':'交易總覽';
- $('period').textContent=live?'獨立行情查詢　·　不受回測日期限制':$('period').dataset.history;
+ $('period').textContent=live?'波段做多　·　月調倉觀察　·　獨立於回測帳戶':$('period').dataset.history;
  $('quotes').hidden=!live;
  if(live){warn('');beginQuotes(previous==='securities'?ticker:null)}
  for(const id of ['overview','journal','securities'])$(id).hidden=v!==id;
@@ -466,9 +494,9 @@ for(const id of ['older','newer'])$(id).onclick=()=>{offset+=(id==='older'?1:-1)
 for(const [id,draw] of [['curve',drawCurve],['candle',drawBars]]){
  $(id).onpointermove=e=>draw(e.offsetX);$(id).onpointerleave=()=>draw();
 }
-let quoteGeneration=0,quoteTimer,currentQuote,quoteItems=[],watchSymbol;
+let ageTimer,quoteGeneration=0,quoteTimer,currentQuote,quoteItems=[],watchSymbol;
 function stopQuote(){
- clearTimeout(quoteTimer);quoteGeneration++;
+ clearTimeout(quoteTimer);clearTimeout(ageTimer);quoteGeneration++;
 }
 function quoteClock(stamp,timeOnly=false){
  return new Intl.DateTimeFormat('sv-SE',{timeZone:market==='TW'?'Asia/Taipei':'America/New_York',
@@ -502,7 +530,10 @@ function quoteList(){
  }
 }
 function chooseQuote(symbol){
- stopQuote();watchSymbol=symbol;currentQuote=null;$('quoteData').hidden=true;
+ stopQuote();watchSymbol=symbol;currentQuote=null;
+ const plan=stopPlans.get(symbol);
+ $('entryCost').value=plan?.entry??'';$('stopLoss').value=plan?.loss??8;
+ $('stopBox').open=!!plan;$('quoteData').hidden=true;
  $('quoteSource').textContent='';$('quoteError').textContent='';
  $('quoteHead').textContent=symbol+'　'+(quoteItems.find(i=>i.ticker===symbol)?.name||'');
  for(const b of $('quoteList').children)b.setAttribute('aria-current',b.value===symbol);
@@ -514,6 +545,69 @@ function scheduleQuote(){
   quoteTimer=setTimeout(refreshQuote,(currentQuote?.interval||30)*1000);
  }
 }
+const phases={regular:'一般盤',pre:'盤前',post:'盤後',night:'夜盤',closed:'時段外'};
+function eventText(e){
+ const volume=e.ratio==null?'量能資料不足':'量比 '+num(e.ratio)+' 倍';
+ const side=e.side==='down'?'急跌':e.side==='up'?'急漲':'變動';
+ return phases[e.phase]+' '+quoteClock(e.end,true)+'　'+side+' '+pct(e.change)+'　·　'+volume;
+}
+function drawRisk(q){
+ const a=q.technical,e=a.latest,active=a.status==='recent',side=active&&e?.side;
+ const states={offline:'中斷 · 僅供回看',snapshot:'快照無分 K',closed:'時段外 · 僅供回看',
+  unavailable:'尚無本時段完整分 K',delayed:'延遲 · 暫停偵測',short:'連續分 K 不足',
+  recent:side==='down'?'急跌 · 複核持股風險':side==='up'?'急漲 · 觀察持續性':'未達異常門檻'};
+ $('riskState').textContent=states[a.status];
+ $('riskPanel').dataset.side=side||'';
+ const label=active?eventText(e):'最近資料回看　·　'+a.events.length+' 次符合條件';
+ $('riskNote').textContent=label+(a.phase==='night'&&['yahoo','alpaca'].includes(q.source)?'　·　此來源未保證夜盤覆蓋':'');
+ $('riskRule').textContent='同一時段內，以 '+a.window+' 至 '+(a.window+2)+' 分鐘前的收價中位數為基準，最近 3 根已完成分 K 的收價須同向漲跌至少 '+pct(a.limits.regular)+'（延長時段 '+pct(a.limits.night)+'）。缺分鐘即重算，同向事件間隔至少 30 分鐘。';
+ const box=clear('riskEvents');
+ for(const ev of a.events.slice().reverse()){
+  const item=node(box,'div',quoteClock(ev.end).slice(0,10)+'　'+eventText(ev));
+  const review=ev.held==null?'尚無適用收盤價':'收盤 '+pct(ev.close_change)+(ev.held?' · 仍達門檻':' · 不再達門檻');
+  node(item,'small','基準 '+num(ev.base)+' → '+num(ev.price)+'　｜　'+review);
+ }
+}
+const stopPlans=new Map();
+$('stopForm').onsubmit=ev=>{
+ ev.preventDefault();
+ const entry=$('entryCost').valueAsNumber,loss=$('stopLoss').valueAsNumber;
+ if(!currentQuote||!(entry>0&&loss>0&&loss<100))return;
+ stopPlans.set(watchSymbol,{entry,loss,level:entry*(1-loss/100),source:currentQuote.source,
+   after:currentQuote.now+Math.floor((performance.now()-currentQuote.received)/1000)});
+ showStop(currentQuote,Infinity);
+ if(!$('refreshQuote').disabled)refreshQuote();
+};
+$('stopReset').onclick=()=>{
+ stopPlans.delete(watchSymbol);$('stopForm').reset();$('stopStatus').textContent='';
+};
+function showStop(q,now){
+ const plan=stopPlans.get(q.ticker),status=$('stopStatus');
+ if(!plan){status.textContent='';return}
+ const prefix='成本 '+num(plan.entry,4)+'　·　停損價 '+num(plan.level,4)+' '+q.currency+'　';
+ const eligible=!q.failed&&q.source===plan.source&&q.technical.phase==='regular'&&q.technical.quote_phase==='regular'
+   &&q.time>plan.after&&now>=q.time&&now-q.time<120&&now-q.fetched<120;
+ if(!plan.fill&&eligible){
+  if(plan.hit&&q.time>plan.hit.at)plan.fill={time:q.time,price:q.price};
+  else if(!plan.hit&&q.price<=plan.level)plan.hit={at:q.fetched,price:q.price};
+ }
+ status.dataset.hit=!!plan.hit;
+ let message=eligible?'監看中，距停損 '+pct(q.price/plan.level-1):'等待同來源的新鮮一般盤報價';
+ if(plan.hit)message=quoteClock(plan.hit.at)+' 觀察到觸價 '+num(plan.hit.price,4)+'　·　'+
+  (plan.fill?'模擬出場 '+num(plan.fill.price,4)+'（'+quoteClock(plan.fill.time)+'，'+pct(plan.fill.price/plan.entry-1)+'）':'等待下一筆有效報價');
+ status.textContent=prefix+message;
+}
+function showFreshness(q,now){
+ const age=now-q.time,off=q.technical.phase==='closed';
+ const status=q.failed?'快取舊報價':off?'時段外 · 最近報價':age>=120?'舊報價 · 已超過 2 分鐘':q.minute?'近期分 K':'近期成交';
+ $('quoteState').textContent=phases[q.technical.quote_phase]+' · '+status;
+ $('quoteState').className='badge '+(q.failed?'sell':off||age>=120?'dim':'');
+ const expiry=Math.min(q.fetched+120,q.technical.status==='recent'?q.technical.latest.end+120:Infinity);
+ if(now>=expiry&&q.technical.status==='recent')q.technical.status='delayed';
+ drawRisk(q);showStop(q,now);
+ const next=Math.min(age<120?q.time+120:Infinity,now<expiry?expiry:Infinity);
+ if(Number.isFinite(next))ageTimer=setTimeout(()=>showFreshness(q,next),(next-now)*1000);
+}
 async function refreshQuote(){
  if(!watchSymbol||tab!=='quotes'||document.hidden||!quoteItems.length)return;
  stopQuote();const token=quoteGeneration;
@@ -521,7 +615,7 @@ async function refreshQuote(){
  try{
   const q=await get('quote',{ticker:watchSymbol});
   if(token!==quoteGeneration||q.ticker!==watchSymbol)return;
-  currentQuote=q;
+  currentQuote=q;q.received=performance.now();
   $('quoteError').textContent=q.failed?'更新失敗，保留上次成功取得的報價。':'';
   $('quoteData').hidden=false;
   $('quotePrice').textContent=num(q.price)+' '+q.currency;
@@ -529,22 +623,25 @@ async function refreshQuote(){
   $('quoteDiff').textContent=delta==null?'':(delta>0?'+':'')+num(delta)+' ('+pct(delta/q.previous)+')';
   $('quoteDiff').className=delta>0?'pos':delta<0?'neg':'';
   const timeZone=market==='TW'?'台北':'紐約';
-  $('quoteTime').textContent=timeZone+'時間　成交 '+quoteClock(q.time)+'　·　取得 '+quoteClock(q.fetched);
-  const age=q.now-q.time,off=q.end&&q.now>=q.end||q.start&&q.now<q.start;
-  const status=q.failed?'快取舊報價':off?'非交易時段 · 最近報價':age>=120?'舊報價 · 已超過 2 分鐘':'近期成交';
-  $('quoteState').textContent=status;
-  $('quoteState').className='badge '+(q.failed?'sell':off||age>=120?'dim':'');
+  $('quoteTime').textContent=timeZone+'時間　'+(q.minute?'分 K 起點 ':'成交 ')+quoteClock(q.time)+'　·　取得 '+quoteClock(q.fetched);
+  showFreshness(q,q.now);
   const fields=clear('quoteFields');
   for(const [label,key] of [['昨收','previous'],['最高','high'],['最低','low'],['成交量（股）','volume']]){
    if(q[key]!=null)node(node(fields,'div',label),'b',num(q[key],key==='volume'?0:2));
   }
+  if(q.minute&&q.close_review)node(node(fields,'div','一般盤收盤'),'b',num(q.close_review.price));
   fields.hidden=!fields.children.length;
-  const source={yahoo:'Yahoo Finance · 一般交易時段 · 資料可能延遲，延遲時間未提供',fugle:'Fugle · 依帳戶行情權限',alpaca:'Alpaca IEX · 僅 IEX 場內成交，未涵蓋美股全市場'};
+  const source={yahoo:'Yahoo Finance · 資料可能延遲'+(market==='US'?' · 含可取得的盤前與盤後分 K，夜盤未保證覆蓋':''),
+   sip:'Alpaca SIP · 依授權與場內交易時段，未含夜盤 ATS',boats:'Alpaca BOATS · 僅 Blue Ocean 夜盤',fugle:'Fugle · 依帳戶行情權限',alpaca:'Alpaca IEX · 僅 IEX 場內成交，未涵蓋美股全市場'};
   $('quoteSource').textContent=source[q.source]+'。自動更新間隔 '+q.interval+' 秒。';
   drawQuote();
  }catch(e){
   if(token!==quoteGeneration)return;
   $('quoteError').textContent='暫時無法更新，請檢查連線或行情權限。';
+  if(currentQuote){
+   currentQuote.failed=true;drawRisk({...currentQuote,technical:{...currentQuote.technical,status:'offline'}});
+   showStop(currentQuote,Infinity);
+  }
   $('quoteState').textContent='快取舊報價';$('quoteState').className='badge sell';
  }finally{
   if(token===quoteGeneration){$('refreshQuote').disabled=false;scheduleQuote()}
@@ -560,7 +657,12 @@ function drawQuote(px){
  const start=a[0][0],end=a.at(-1)[0],p=plot('quoteChart',lo-pad,hi+pad,1);
  const {ctx,w,h,y}=p,X=t=>56+(w-72)*(t-start)/Math.max(1,end-start);
  ctx.beginPath();ctx.lineWidth=2;ctx.strokeStyle='#007c73';
- a.forEach(([t,price])=>ctx.lineTo(X(t),y(price)));ctx.stroke();
+ a.forEach(([t,price],i)=>i&&t-a[i-1][0]<=60?ctx.lineTo(X(t),y(price)):ctx.moveTo(X(t),y(price)));ctx.stroke();
+ for(const ev of q.technical.events){
+  ctx.beginPath();ctx.arc(X(ev.end-60),y(ev.price),4,0,Math.PI*2);
+  ctx.fillStyle=ev.side==='down'?'#b07218':'#6165ba';ctx.fill();
+ }
+ ctx.fillStyle='#546e80';
  ctx.textAlign='left';ctx.fillText(quoteClock(start,true),55,h-9);
  ctx.textAlign='right';ctx.fillText(quoteClock(end,true),w-15,h-9);
  const selected=px==null?a.at(-1):a.reduce((b,r)=>Math.abs(X(b[0])-px)<Math.abs(X(r[0])-px)?b:r);

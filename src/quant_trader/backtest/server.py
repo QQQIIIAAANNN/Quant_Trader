@@ -12,8 +12,10 @@ from urllib.parse import parse_qs, urlsplit
 
 if __package__:
     from .quotes import QuoteFeed
+    from .intraday import observation
 else:
     from quotes import QuoteFeed
+    from intraday import observation
 
 
 def performance(curve, column):
@@ -79,8 +81,22 @@ def query(db, route, params):
     raise ValueError("查詢項目不明")
 
 
+def swing_query(path, params):
+    key = tuple(params.get(k) for k in ("market", "pool", "sample"))
+    where = " WHERE market=? AND pool=? AND sample=?"
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        rows = [dict(r) for r in db.execute("SELECT * FROM results" + where + " ORDER BY rowid", key)]
+        if not rows:
+            raise ValueError("查無月調倉研究")
+        trades = db.execute("SELECT * FROM trades" + where + " AND method=? AND stop=? ORDER BY rowid DESC",
+                            (*key, params.get("method"), params.get("stop")))
+        return dict(results=rows, trades=[dict(r) for r in trades])
+
+
 def handler(path, report=None):
     feed = QuoteFeed()
+    swing = path.with_name("swing.sqlite")
 
     class Dashboard(BaseHTTPRequestHandler):
         def respond(self, content, mime, status=200):
@@ -101,15 +117,20 @@ def handler(path, report=None):
             available = report and report.is_file()
             if url.path in ("/", "/dashboard.html"):
                 html = Path(__file__).with_name("live.html").read_text(encoding="utf-8")
+                html = html.replace("__SWING__", "" if swing.is_file() else "hidden")
                 return self.respond(html.replace("__REPORT__", "" if available else "hidden").encode(), "text/html")
+            if url.path == "/swing" and swing.is_file():
+                return self.respond(Path(__file__).with_name("swing.html").read_bytes(), "text/html")
             if url.path == "/research" and available:
                 html = report.read_text(encoding="utf-8")
                 link = '<a href="/" style="color:#92ebd4">← 交易總覽</a>'
                 return self.respond(html.replace("<header><div>", "<header><div>" + link, 1).encode(), "text/html")
-            if url.path not in {"/api/runs", "/api/account", "/api/chart", "/api/instruments", "/api/quote"}:
+            if url.path not in {"/api/runs", "/api/account", "/api/chart", "/api/instruments", "/api/quote", "/api/swing"}:
                 return self.send_json({"error": "找不到頁面"}, 404)
             try:
                 params = {k: v[0] for k, v in parse_qs(url.query, max_num_fields=6).items()}
+                if url.path == "/api/swing":
+                    return self.send_json(swing_query(swing, params))
                 with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
                     db.row_factory = sqlite3.Row
                     db.execute("BEGIN")
@@ -118,7 +139,9 @@ def handler(path, report=None):
                     result = feed.get(result)
                     if result is None:
                         return self.send_json({"error": "暫時無報價，請確認網路或行情權限後重試。"}, 503)
-                    result = dict(result, now=int(time.time()))
+                    now = int(time.time())
+                    result = dict(result, now=now, technical=observation(result, now))
+                    result.pop("bars", None)
                 self.send_json(result)
             except ValueError:
                 self.send_json({"error": "請確認策略與查詢日期"}, 400)
