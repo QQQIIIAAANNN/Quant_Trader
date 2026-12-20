@@ -151,3 +151,13 @@ def test_prediction_page_excludes_non_model_context_and_checks_screen_digest(rep
     file = reports / "forecast_screen.json"
     file.write_text(file.read_text().replace('"passed": true', '"passed": false'))
     assert "screen" not in payload(reports)
+
+
+def test_index_report_is_optional_and_independent_of_the_screen(reports):
+    assert "indexed" not in payload(reports)["pages"]
+    folder = reports / "indexed"
+    folder.mkdir()
+    (folder / "index.html").write_text("<main>indexed</main>")
+    result = payload(reports)
+    assert result["pages"]["indexed"] == "<main>indexed</main>"
+    assert "screen" not in result

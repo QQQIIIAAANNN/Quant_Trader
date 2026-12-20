@@ -113,12 +113,12 @@ def taiwan(directory):
     return bars
 
 
-def america(symbols, directory):
+def america(symbols, directory, start=CFG["start"]):
     folder = directory / "us/data/US"
     fields = [("symbol", pa.string()), ("report_date", pa.string())]
     schema = pa.schema(fields + [(c, pa.float64()) for c in OHLC + ["volume"]])
     table = pq.read_table(folder / "stock_prices.parquet", schema=schema,
-                          filters=[("report_date", ">=", CFG["start"]), ("symbol", "in", list(symbols))])
+                          filters=[("report_date", ">=", start), ("symbol", "in", list(symbols))])
     bars = table.to_pandas()
     dividends = pd.read_parquet(folder / "stock_dividend_events.parquet")
     dividends["cash"] = dividends.amount.astype(float)

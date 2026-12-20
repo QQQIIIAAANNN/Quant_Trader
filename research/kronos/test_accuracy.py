@@ -144,3 +144,14 @@ def test_calibration_report_separates_missing_and_completed_samples(tmp_path):
     result = pd.read_csv(folder / "scores.csv")
     assert result.source.tolist() == ["holdout"]
     assert result.n.item() == 1 and result.adjusted_coverage.item() == 1
+
+
+def test_forward_pairs_only_settled_probabilities_on_same_rows():
+    data = history()
+    assert "paired_n" not in accuracy.evaluate(data)
+    data["index_up"] = [.65, .4, np.nan, 1.3, .33, .33]
+    data["stock_up"] = [.6, .51, .7, .7, np.nan, np.nan]
+    result = accuracy.evaluate(data)
+    assert result["paired_n"] == 2
+    assert result["index_up_hit"] == .5 and result["stock_up_hit"] == 1
+    assert result["index_up_brier"] == pytest.approx((.35**2 + .6**2) / 2)

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quant Trader · Kronos-base 大盤與個股</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#163348;background:#f3f6f6;font:15px/1.65 "Segoe UI","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#103047;color:white;padding:38px 0 44px;border-top:5px solid #3db8a3}
+main,header>div{width:min(1120px,93%);margin:auto}header p{color:#d3e1e8;margin:0}
+h1{font-size:clamp(24px,4vw,35px);margin:6px 0 12px}header b{font:600 12px monospace;letter-spacing:.12em;color:#7fe0cd}
+h2{margin:0 0 10px;font-size:20px}p{margin:.4em 0;color:#506877}
+nav,section,details{background:white;border:1px solid #d9e3e5;padding:21px 24px;border-radius:13px;margin:15px 0}
+nav{margin-top:-23px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;box-shadow:0 6px 22px #17344708}
+select{font:inherit;font-weight:600;color:#13364a;border-radius:7px;border:1px solid #cbdadd;padding:7px;background:white;max-width:100%}
+label{display:flex;gap:8px;align-items:center}#meta{font-size:14px;color:#526b7d;margin-left:auto}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+article{background:#fff;border:1px solid #dae3e5;padding:16px 18px;border-radius:12px}
+article b{display:block;font-size:clamp(23px,3vw,31px);font-weight:650;color:#087568}small{font-size:13px;color:#647987}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}
+td,th{text-align:right;padding:9px 13px;border-bottom:1px solid #e6eeee}
+td:first-child,th:first-child{text-align:left}th{background:#f1f6f7;font-weight:500;color:#536a78;font-size:14px}
+tr.mark td{background:#ecf8f5;color:#096a5c;font-weight:650}tr:hover td{background:#f1f7fa}
+.note{padding:12px 16px;background:#fff6e6;color:#80541a;border-left:3px solid #d89c42;margin:12px 0 0}
+.bar{display:grid;grid-template-columns:minmax(128px,210px) 1fr 80px;align-items:center;gap:12px;padding:9px 0}
+.track{height:14px;background:#eef3f4;border-radius:3px}.track i{display:block;height:100%;border-radius:3px;background:#4485a2}
+.bar:last-child i{background:#c27c30}.bar b{text-align:right}
+summary{cursor:pointer;font-size:17px;font-weight:600}details[open] summary{margin-bottom:14px}footer{padding:16px 0 34px;color:#587080}
+@media(max-width:720px){nav,section,details{padding:15px}.cards{grid-template-columns:1fr 1fr}article{padding:12px}
+nav{gap:8px}label{font-size:14px}#meta{margin:0}.bar{grid-template-columns:134px 1fr 63px;gap:6px;font-size:14px}td,th{padding:8px}}
+</style></head><body>
+<header class="indexed"><div><b>QUANT TRADER　 /　 KRONOS-BASE</b>
+<h1>加入大盤，個股預測更準嗎？</h1>
+<p>台美各 24 檔　·　2006/12/19 – 2026/12/18　·　5 段歷史驗證，最後 1 年固定權重</p>
+</div></header>
+<main>
+<nav>
+<label>市場<select id="market"><option value="TW">台股</option><option value="US">美股</option></select></label>
+<label>預測<select id="h"><option value="5">5 日</option><option selected value="20">20 日</option><option value="60">60 日</option></select></label>
+<label>樣本<select id="phase"><option value="test">最近一年測試</option><option value="validation">前 19 年驗證</option></select></label>
+<span id="meta"></span>
+</nav>
+<div class="cards" id="scores"></div>
+<section><h2>方向辨識</h2><p id="contrast"></p><div class="scroll" id="direction"></div>
+<p>命中率以 50% 為上漲門檻，平盤歸入未漲。平衡準確率將漲與未漲等權。AUC 接近 0.5 時排序辨識力弱。Brier 衡量機率誤差，越低越好。</p>
+<p id="uncertainty" class="note"></p></section>
+<section><h2>大盤急跌，個股跟跌的比例</h2>
+<p>比較同一批股票在不同市場狀況下，期末收盤低於起點的比例。</p>
+<div id="bars"></div><p id="shock"></p>
+<p class="note">第三列依未來指數報酬分組，只能事後核對連動性。相鄰起點會重疊，同一次下跌可能涵蓋多日。</p></section>
+<section><h2>未來每日波動</h2><div id="risk" class="scroll"></div>
+<p>以未來每日對數報酬的標準差為目標。MAE 為絕對誤差平均值，QLIKE 衡量變異數預測誤差，兩者均越低越好。</p></section>
+<details><summary>逐年核對命中率</summary><div class="scroll" id="years"></div><p>按預測起點分年。每段邊界排除尚未到期的標籤，首尾年份可能不滿一年。</p></details>
+<details id="stocks"><summary id="latestLabel"></summary><div class="scroll" id="latest"></div>
+<p>依設定順序顯示。最新收盤的預測尚未到期，不計入命中率。上漲機率只供研究。</p></details>
+<section><h2>研究範圍</h2>
+<p>日 K 從 2000 年起，2006 年 12 月起分五段擴展訓練。最近一年從 2025 年 12 月 19 日起，未用於微調或選參。首次評估後修正早期巨大成交量引發的標準化誤差，同設定重算。舊研究曾使用部分相同日期。</p>
+<p>凍結 tokenizer，在 Kronos-base 最後一層前饋網路做 rank 4 更新。加入同日指數編碼、相對強弱、下行 β 和急跌狀態。台股用加權指數，美股用 S&amp;P 500 並加入 Nasdaq 100 的相對表現。</p>
+<p>這是依目前股票池回溯的收盤方向實驗，存在存活者偏差，早期資料也可能與預訓練重疊。評分未扣交易成本，沒有改動模擬盤。</p></section>
+<footer>Quant Trader　/　研究快照 2026.12.18</footer></main>
+<script>
+const data=__PAYLOAD__;
+const el=id=>document.getElementById(id);
+function add(parent,tag,text,cls=''){
+ const node=document.createElement(tag);node.textContent=text;node.className=cls;parent.append(node);return node
+}
+function table(id,columns,rows,mark){
+ const root=el(id);root.replaceChildren();const t=add(root,'table',''),head=add(t,'tr','');
+ columns.forEach(col=>add(head,'th',col));
+ rows.forEach(row=>{const tr=add(t,'tr','',row[0]===mark?'mark':'');row.forEach(v=>add(tr,'td',v))})
+}
+const pct=x=>x==null?'—':(100*x).toFixed(2)+'%', num=x=>x==null?'—':x.toFixed(4);
+const pp=x=>(x>0?'+':'')+(100*x).toFixed(2);
+function render(){
+ const m=el('market').value,h=+el('h').value,phase=el('phase').value;
+ const choose=k=>data[k].filter(r=>r.market===m&&r.horizon===h&&r.phase===phase);
+ const all=choose('summary'), rows=all.filter(r=>r.section==='all'), get=k=>rows.find(r=>r.method===k);
+ const main=get('indexed'),stock=get('stock'),ci=choose('paired')[0];
+ el('meta').textContent=data.config.markets[m].name+' · '+main.days.toLocaleString()+' 個起點 · '+main.n.toLocaleString()+' 筆';
+ el('scores').replaceChildren();
+ for(const [title,value,detail] of [['加入大盤',pct(main.hit),'方向命中率'],['僅用個股',pct(stock.hit),'方向命中率'],['每天猜漲',pct(main.up),'實際上漲比例'],['跌勢辨識',pct(main.fall_recall),'實際下跌中預測未漲']]){
+  const card=add(el('scores'),'article',title);add(card,'b',value);add(card,'small',detail)
+ }
+ const names={always:'每天猜漲',prior:'訓練期上漲率',price:'僅量價',macro:'量價與指數',frozen:'凍結主幹＋大盤',stock:'微調個股',indexed:'微調個股＋大盤'};
+ el('contrast').textContent='加入大盤後，命中率相對個股版變化 '+pp(main.hit-stock.hit)+' 個百分點。模型判斷未漲的比例為 '+pct(main.predict_down)+'。';
+ table('direction',['模型','命中率','平衡準確率','AUC','Brier','預測未漲'],rows.map(r=>[names[r.method],pct(r.hit),pct(r.balanced),num(r.auc),num(r.brier),pct(r.predict_down)]),names.indexed);
+ const non=all.find(r=>r.method==='indexed'&&r.section==='nonoverlap');
+ el('uncertainty').textContent='按日期區塊重抽，命中率差異的 95% 區間為 '+pp(ci.hit_lo)+' 至 '+pp(ci.hit_hi)+' 個百分點。每隔 '+h+' 日取一次，剩 '+non.days+' 個起點，加入大盤版命中率為 '+pct(non.hit)+'。';
+ el('bars').replaceChildren();let notes=[];
+ for(const [key,title] of [['all','全部起點'],['known_shock','起點已急跌'],['future_drop','事後大盤跌 ≥ 5%']]){
+  const r=all.find(x=>x.method==='indexed'&&x.section===key);
+  const box=add(el('bars'),'div','','bar');add(box,'span',title);const track=add(box,'div','','track');add(track,'i','').style.width=(r?.fall||0)*100+'%';add(box,'b',pct(r?.fall));
+  if(key!=='all')notes.push(title+'共 '+(r?.days||0)+' 個起點')
+ }
+ el('shock').textContent='急跌定義為當日跌至少 2% 或近 5 日跌至少 3%。'+notes.join('，')+'。';
+ const risks={hv:'近 20 日歷史波動',v_stock:'微調個股',v_indexed:'微調個股＋大盤'};
+ table('risk',['方法','實際日波動','預測日波動','MAE（百分點）','QLIKE'],choose('risk').filter(r=>r.section==='all').map(r=>[risks[r.method],pct(r.actual),pct(r.forecast),(100*r.mae).toFixed(3),num(r.qlike)]),risks.v_indexed);
+ const annual=choose('annual');
+ table('years',['年份','起點','每天猜漲','個股','含大盤','差異（百分點）'],annual.filter(r=>r.method==='indexed').map(r=>{
+ const v=annual.find(x=>x.year===r.year&&x.method==='stock');return [r.year,r.days,pct(r.up),pct(v.hit),pct(r.hit),pp(r.hit-v.hit)]}));
+ el('stocks').hidden=phase!=='test';el('latestLabel').textContent='2026/12/18 收盤後 · '+h+' 日預測明細';
+ table('latest',['代號','個股上漲機率','含大盤上漲機率','差異（百分點）','估計日波動'],data.latest.filter(r=>r.market===m&&r.horizon===h).map(r=>[r.symbol,pct(r.stock),pct(r.indexed),pp(r.indexed-r.stock),pct(r.v_indexed)]));
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=()=>{
+ render()
+ if(parent!==window)parent.postMessage({market:el('market').value,horizon:+el('h').value},'*')
+})
+window.addEventListener('message',e=>{
+ if(e.source!==parent||parent===window)return
+ if(['TW','US'].includes(e.data?.market))el('market').value=e.data.market
+ if(data.config.horizons.includes(e.data?.horizon))el('h').value=e.data.horizon
+ render()
+})
+el('h').value=data.config.primary
+render()
+</script></body></html>

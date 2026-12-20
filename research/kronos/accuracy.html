@@ -139,6 +139,10 @@ function draw(){
  card('平均絕對誤差 ↓',pct(s.mae),'價格不變　'+pct(s.flat_mae),'以起點收盤價為分母');
  card('上漲機率誤差 ↓',s.brier.toFixed(3),'每次猜 50%　0.250','Brier 分數，越低越好');
  card('看漲 ≥ 70% 時實際上漲',pct(s.strong_up/s.strong_n),'平均預測　'+pct(s.strong_prob),s.strong_up+' / '+s.strong_n+' 筆　·　'+s.strong_dates+' 個起點');
+ if(s.paired_n){
+  card('含大盤 · 上漲方向',pct(s.index_up_hit),'僅個股　'+pct(s.stock_up_hit),'共同到期 '+s.paired_n+' 筆，平盤歸入未漲');
+  card('含大盤 · Brier ↓',s.index_up_brier.toFixed(4),'僅個股　'+s.stock_up_brier.toFixed(4),'限同時留存兩種機率的預測');
+ }
  for(const [key,label,color] of [['raw','Kronos-base','#565ac4'],['adjusted','校準後','#007369'],['hv','近 20 日波動','#8a9ead']]){
   const v=s[key+'_coverage'];if(v==null) continue;
   const el=add($('bars'),'div',null,'cover');add(el,'b',label);

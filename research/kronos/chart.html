@@ -45,6 +45,7 @@ section{padding:18px 20px}
 #metrics small{font-size:12px}
 #tools{gap:9px}
 #method{padding:4px 6px;font-size:13px}
+#direction{font-size:14px;line-height:1.7;padding:10px 14px;background:#eef6f5;color:#235e5a;border-radius:8px}
 #evidence{margin:-4px 0 14px;font-size:13px;color:var(--muted)}
 #evidence b{color:#73541f}
 #tools button{padding:5px 11px}
@@ -96,7 +97,7 @@ QUANT TRADER <span>KRONOS-BASE</span></div><div class="group"><div class="mutedD
 </div>
 <label>預測期　<select id="horizon"><option value="5">5 個交易日</option><option value="20" selected>20 個交易日</option><option value="60">60 個交易日</option></select></label>
 </div>
-<div id="metrics"></div><p id="evidence" hidden></p>
+<div id="metrics"></div><p id="direction" hidden></p><p id="evidence" hidden></p>
 <div id="tools" class="row">
 <nav id="frame" aria-label="K 線週期"><button value="D">日 K</button><button value="W">週 K</button><button value="M">月 K</button></nav>
 <div class="group">
@@ -213,6 +214,15 @@ function render(){
                      useHV()?['波動參考區間',fmt(p.hv_low)+' – '+fmt(p.hv_high)]:['期末收盤 P10–P90',fmt(p.p10)+' – '+fmt(p.p90)],['期末上漲路徑',p.up+' / '+payload.samples]]){
   const el=add($('metrics'),'div','');add(el,'small',k);add(el,'b',v);
  }
+ const signal=d.direction, box=$('direction');
+ box.hidden=!signal;
+ box.replaceChildren();
+ if(signal?.indexed){
+  const rate=x=>(100*x).toFixed(1)+'%';
+  add(box,'b',signal.name+' · '+days+' 日上漲機率 '+rate(signal.indexed[days]));
+  box.append('　僅個股 '+rate(signal.stock[days])+'　估計日波動 '+rate(signal.v_indexed[days])+'　下行 β '+fmt(signal.beta)+
+    (signal.stress?'　大盤急跌':'')+'　｜　研究用方向模型，圖中價格路徑維持原始抽樣。');
+ }else if(signal)box.textContent='大盤方向暫缺，僅顯示原始路徑。';
  const result=payload.evidence?.find(r=>r.market===item.market&&r.horizon===days&&r.end<=d.day);
  $('evidence').hidden=past||!result;
  $('evidence').replaceChildren();

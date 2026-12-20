@@ -1,0 +1,31 @@
+# 歷史擴展視窗與鎖定的一年。股票順序為原池優先，再按 2026-12 權值補滿。
+history: '2000-01-01'
+holdout: '2025-12-19'
+end: '2026-12-18'
+folds: ['2006-12-19', '2010-12-19', '2014-12-19', '2018-12-19', '2022-12-19']
+horizons: [5, 20, 60]
+primary: 20
+normalize: 64
+warmup: 32
+batch: 32
+markets:
+  TW:
+    index: ^TWII
+    name: 台灣加權指數
+    symbols: [2330.TW, 2382.TW, 3231.TW, 6669.TW, 3017.TW, 2317.TW, 3008.TW, 2474.TW, 2408.TW, 2344.TW, 2345.TW, 2454.TW, 2308.TW, 3711.TW, 2881.TW, 1303.TW, 2882.TW, 2383.TW, 2412.TW, 2303.TW, 3037.TW, 2891.TW, 3443.TW, 2885.TW]
+  US:
+    index: ^GSPC
+    secondary: ^NDX
+    name: S&P 500
+    symbols: [NVDA, AMD, AVGO, AAPL, MU, ANET, CSCO, MSFT, AMZN, GOOGL, META, GOOG, LLY, TSLA, BRK-B, JPM, V, XOM, JNJ, WMT, MA, ABBV, COST, PLTR]
+seed: 217
+rank: 4
+epochs: 3
+lr: 0.002
+train_batch: 512
+stride: 3
+penalties: [0.05, 0.5, 5.0]
+shock_day: -0.02
+shock_week: -0.03
+future_drop: -0.05
+vol_windows: [5, 20, 60]

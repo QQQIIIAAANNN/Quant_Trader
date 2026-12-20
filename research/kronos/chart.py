@@ -136,7 +136,7 @@ def projected(bars, dates, frequency, last, daily_vol=0.):
     return rows
 
 
-def scenario(symbol, frame, day, replay):
+def scenario(symbol, frame, day, replay, *, indexed=False):
     from research.trend.panel import technical
 
     if day not in frame.index:
@@ -156,6 +156,14 @@ def scenario(symbol, frame, day, replay):
         for n in PERIODS:
             periods[n] = projected(bars[:, :n], dates[:n], freq, last, daily_vol)
         output[freq] = periods
+    if indexed:
+        from research.indexed.predict import predict
+
+        try:
+            output["direction"] = predict(market.value, history, day)
+        except (ValueError, OSError, RuntimeError, KeyError) as exc:
+            print(f"{symbol} 大盤方向暫缺：{exc}", flush=True)
+            output["direction"] = {"unavailable": True}
     if replay:
         output["actual"] = {str(d.date()): float(x) for d, x in frame.loc[dates[0]:dates[-1], "close"].items()}
     return output
@@ -200,6 +208,7 @@ def build(symbols, now, *, context=True):
     dates = {market: closed_day(market, now) for market in set(map(market_of, symbols))}
     sectors = rotation(dates[Market.TW]) if context and Market.TW in dates else {}
     stocks = set(tradable_tickers(UNIVERSE))
+    indexed = (resolve_path("reports/indexed") / "lock.json").exists()
     entries, frames, flows = {}, {}, {}
     for symbol in symbols:
         market = market_of(symbol)
@@ -208,8 +217,8 @@ def build(symbols, now, *, context=True):
         frames[symbol] = frame
         print(symbol, end.date(), flush=True)
         item = dict(name=names[symbol], market=market.value, sector=sectors.get(symbol))
-        item["live"] = scenario(symbol, frame, end, False)
-        item["replay"] = scenario(symbol, frame, calendar(market).session_offset(end, -HORIZON), True)
+        item["live"] = scenario(symbol, frame, end, False, indexed=indexed)
+        item["replay"] = scenario(symbol, frame, calendar(market).session_offset(end, -HORIZON), True, indexed=indexed)
         item["profile"] = "stocks" if symbol in stocks else "etf"
         if context and symbol in stocks:
             item["quality"] = snapshot(symbol, end)
@@ -236,6 +245,12 @@ def save_records(payload, root, directory):
             records.append(dict(symbol=symbol, generated=payload["generated"], as_of=live["day"],
                                 horizon=n, target=end["end"], last=live["last"], median=end["close"],
                                 p10=end["p10"], p90=end["p90"], up=end["up"], samples=payload["samples"]))
+        signal = live.get("direction", {})
+        if "indexed" in signal:
+            for row in records:
+                key = str(row["horizon"])
+                row.update(index_up=signal["indexed"][key], stock_up=signal["stock"][key],
+                           index_name=signal["name"], model=signal["model"], index_vol=signal["v_indexed"][key])
         path = folder / f"{symbol}.csv"
         if path.exists() and pd.read_csv(path).target.tolist() != [r["target"] for r in records]:
             # 日曆更新時另存修正版，保留最初使用的到期日。

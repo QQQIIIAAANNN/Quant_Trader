@@ -62,6 +62,15 @@ def evaluate(batch):
         strong_n=int(strong.sum()), strong_dates=batch.as_of[strong].nunique(),
         strong_up=int(up[strong].sum()), strong_prob=probability[strong].mean(),
     )
+    if {"index_up", "stock_up"}.issubset(batch):
+        valid = batch.index_up.between(0, 1) & batch.stock_up.between(0, 1)
+        if valid.any():
+            target = up.loc[valid].astype(float)
+            result["paired_n"] = len(target)
+            for name in ("index_up", "stock_up"):
+                pred = batch.loc[valid, name]
+                result[name + "_hit"] = ((pred >= .5) == target).mean()
+                result[name + "_brier"] = ((pred - target) ** 2).mean()
     for name, low, high in (("raw", "p10", "p90"), ("adjusted", "adjusted_low", "adjusted_high"),
                             ("hv", "hv_low", "hv_high")):
         if low in batch and batch[low].notna().all() and batch[high].notna().all():
