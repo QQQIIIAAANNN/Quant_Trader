@@ -127,7 +127,7 @@ footer{margin:22px 0 32px}
  .link{font-size:14px;padding:0}#date{min-width:120px}
 }
 </style>
-<header><div><strong><svg width="25" height="26" viewBox="0 0 25 26" fill="none" stroke="#72ecd3" stroke-width="2"><path d="M4 7v17M12 1v18M20 4v17"/><path fill="#72ecd3" d="M2 11h4v8H2zm16-3h4v8h-4z"/><path d="M10 5h4v10h-4z"/></svg>QUANT TRADER</strong><div class="tools"><span>純多頭研究　／　台美市場</span><a __REPORT__ href="/research">量化研究與預測 ↗</a><a __SWING__ href="/swing">月調倉研究 ↗</a></div></div></header>
+<header><div><strong><svg width="25" height="26" viewBox="0 0 25 26" fill="none" stroke="#72ecd3" stroke-width="2"><path d="M4 7v17M12 1v18M20 4v17"/><path fill="#72ecd3" d="M2 11h4v8H2zm16-3h4v8h-4z"/><path d="M10 5h4v10h-4z"/></svg>QUANT TRADER</strong><div class="tools"><span>純多頭研究　／　台美市場</span><a id="researchLink" __REPORT__ href="/research">量化研究與預測 ↗</a><a __SWING__ href="/swing">月調倉與停損 ↗</a></div></div></header>
 <main>
 <div class="row top">
 <div><h1 id="title">交易總覽</h1><p id="period">正在查詢資料庫…</p></div>
@@ -680,7 +680,7 @@ document.addEventListener('visibilitychange',()=>{
  else if(tab==='quotes'&&$('autoQuote').checked&&(currentQuote==null||!$('refreshQuote').disabled))refreshQuote();
 });
 
-document.querySelector('header a').onclick=e=>{
+$('researchLink').onclick=e=>{
  e.currentTarget.href='/research#'+new URLSearchParams({market,ticker:tab==='securities'?ticker||'':''});
 };
 window.onresize=()=>{drawCurve();drawBars();drawQuote()};

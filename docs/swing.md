@@ -2,6 +2,8 @@
 
 目標是波段持有、月初換股、只做多。月調倉與每日模擬帳戶分開驗證。現有 `paper` 仍按收盤價檢查 ATR 停損，下一交易日開盤執行。新研究不會覆蓋原帳戶、觸發券商委託或更動 Kronos-base。
 
+另見 [Kronos-base 月末排名](../research/joint/README.md)。兩份研究的股票池、期間、續抱及成本模型不同，不能直接用報酬差推論模型的增益。
+
 ## 如何使用
 
 沿用原個股的固定快取和 [broad 批次快照](../research/broad/README.md)。先備好 [交易總覽](live.md) 的 `data/dashboard.sqlite`，再執行下列指令。
@@ -11,7 +13,7 @@ python -m research.swing
 python -m quant_trader.cli serve
 ```
 
-到 [月調倉研究](http://127.0.0.1:3000/swing) 選市場、名單與期間，再點某列的進場規則查逐筆標的、成交、停損線與淨損益。這頁讀取獨立的 `data/swing.sqlite`。既有下載包可直接啟動。研究腳本另產出 `reports/swing/` 的各組淨值、成交與比較 CSV。API 範例為 `/api/swing?market=TW&pool=broad&sample=out_of_sample&method=momentum&stop=intraday`。
+到 [月調倉與停損](http://127.0.0.1:3000/swing) 選市場、名單與期間，再點某列的進場規則查逐筆標的、成交、停損線與淨損益。這頁讀取獨立的 `data/swing.sqlite`。既有下載包可直接啟動。研究腳本另產出 `reports/swing/` 的各組淨值、成交與比較 CSV。API 範例為 `/api/swing?market=TW&pool=broad&sample=out_of_sample&method=momentum&stop=intraday`。
 
 ## 建倉與換股
 
