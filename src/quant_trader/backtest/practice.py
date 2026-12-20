@@ -6,17 +6,16 @@ import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import datetime
 from threading import Event, Thread
 
 if __package__:
-    from .intraday import NEW_YORK, TAIPEI, session
+    from .intraday import session
     from .quotes import QuoteFeed, positive
 else:
-    from intraday import NEW_YORK, TAIPEI, session
+    from intraday import session
     from quotes import QuoteFeed, positive
 
-MARKETS = {"TW": (1_000_000, "0050.TW", TAIPEI), "US": (30_000, "SPY", NEW_YORK)}
+MARKETS = {"TW": (1_000_000, "0050.TW"), "US": (30_000, "SPY")}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (market TEXT PRIMARY KEY, state TEXT NOT NULL, revision INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS journal (market TEXT, stamp INTEGER, kind TEXT, payload TEXT);
@@ -30,7 +29,7 @@ def encode(value):
 
 
 def initial(market):
-    cash, symbol, _ = MARKETS[market]
+    cash, symbol = MARKETS[market]
     return dict(market=market, initial=cash, cash=cash, equity=cash, peak=cash, drawdown=0, worst=0,
                 benchmark=cash, index=symbol, realized=0, fees=0, positions={}, orders={}, warnings=[],
                 mode="pause", started=None, last=None, month=None, locked=False, status="尚未啟動")
@@ -74,6 +73,9 @@ def plan_orders(state, brief, now, log):
             t not in rows or rows[t]["flags"] or (t.endswith((".TW", ".TWO")) != (state["market"] == "TW"))
             or not positive(rows[t].get("reference")) for t in picks)):
         raise ValueError("不合規的候選資料")
+    if any(t not in rows or "資料不足" in rows[t]["flags"] for t in state["positions"]):
+        state["warnings"].append("持倉研究資料不足，暫緩調倉")
+        return
     state["month"] = month
     when = max(brief["created"], state["authorized"])
     for t, lot in state["positions"].items():
@@ -205,6 +207,11 @@ def advance(state, brief, quotes, now, log):
             log(order["side"], dict(**filled, ticker=t, time=q["time"], price=q["price"], source=q["source"],
                                     reason=order["reason"], cash=state["cash"]))
             mark(state)
+    if state["locked"]:
+        for t, order in list(orders.items()):
+            if order["side"] == "BUY":
+                del orders[t]
+                log("取消", dict(ticker=t, reason="回撤達限"))
     state["status"] = "回撤達 20%，鎖定新倉" if state["locked"] else "一般盤監看中"
 
 

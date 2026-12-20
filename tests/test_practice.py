@@ -211,3 +211,22 @@ def test_taiwan_holiday_and_gap():
     practice.advance(account, plan, prices, stamp+31, lambda *_: None)
     assert account["positions"]["2330.TW"]["shares"] > 0
     assert practice.fee("TW", 1000, sell=True) == 24
+
+
+def test_technical_only_distinguishes_prior_and_rejects_mixed_versions(tmp_path, monkeypatch):
+    import pandas as pd
+
+    symbols = briefing.UNIVERSE["US"]["symbols"]
+    file = tmp_path / "US_2026-12-18.csv"
+    monkeypatch.setattr(briefing, "resolve_path", lambda _: tmp_path)
+    rows = pd.DataFrame(dict(symbol=symbols, day="2026-12-18", score=1.5, percentile=.85, model="abc",
+                             stock_up20=.57, index_up20=.6, prior_only="5 20"))
+    rows.loc[1, "prior_only"] = ""
+    rows.to_csv(file, index=False)
+    result = briefing.joint_ranks("US", "2026-12-18")
+    assert result[symbols[0]]["prior_only"] and not result[symbols[1]]["prior_only"]
+    assert result[symbols[0]]["score"] != result[symbols[0]]["stock_up20"]
+    rows.loc[0, "model"] = "changed"
+    rows.to_csv(file, index=False)
+    with pytest.raises(ValueError):
+        briefing.joint_ranks("US", "2026-12-18")

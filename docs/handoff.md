@@ -4,6 +4,8 @@
 
 ## 1. 專案現況
 
+新增[前瞻虛擬帳戶](practice.md)。與每日 `paper`、歷史重播及單檔停損試算分開。台美各自啟動，保留 `data/practice.sqlite`。盤前快照用 `python -m quant_trader.execution.briefing` 更新，預設規則模式，可指定純技術預測與 LLM 複核。
+
 [交易總覽](live.md)使用 SQLite。先建立固定 broad 行情，再用 `python -m quant_trader.cli refresh-db` 和 `python -m quant_trader.cli serve`。新研究名單 `config/etf_pool.yaml` 不影響模擬盤。交易頁與原 21 檔預測的資料時點和範圍不同。
 
 [量化儀表板](forecast.md)入口為 `reports/dashboard.html`。兩組樣本外 `compare` 完成後可用 `python -m quant_trader.cli dashboard` 離線整合報表。先備妥基本面研究快照、`monitor` 與下述 K 線即可同時查看盤後判讀、個股估值、回測與預測驗證。各頁保留資料時點，僅供研究。

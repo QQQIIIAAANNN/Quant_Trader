@@ -35,7 +35,7 @@ python -m quant_trader.cli serve
 
 [擴大池](backtest_broad.md)採期後成分，包含前視與存活者偏差。可查名單保留 4 檔在固定快照終日前無報價的個股。本次固定回測新增的多元 ETF 實驗見 [ETF 報告](backtest_etf.md#10-多元-etf-名單比較)。未用樣本外結果選參。
 
-API 僅開放 GET 查詢。用 `/api/runs` 查帳戶 ID、期間和設定，`/api/account?run=etf_plus_TW&day=2026-11-18` 查截至當日的帳戶、成交和標的，`/api/chart?run=etf_plus_TW&ticker=0055.TW&day=2026-11-18` 查該日以前的還原行情。交易日均含指定當日。同步時以 `updated` 比對版本。
+歷史 API 僅開放 GET 查詢。[虛擬帳戶](practice.md)使用獨立資料庫，本機同源 POST 只能變更模擬模式。用 `/api/runs` 查帳戶 ID、期間和設定，`/api/account?run=etf_plus_TW&day=2026-11-18` 查截至當日的帳戶、成交和標的，`/api/chart?run=etf_plus_TW&ticker=0055.TW&day=2026-11-18` 查該日以前的還原行情。交易日均含指定當日。同步時以 `updated` 比對版本。
 
 ## 盤中報價
 

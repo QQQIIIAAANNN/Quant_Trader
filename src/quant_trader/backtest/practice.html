@@ -53,7 +53,7 @@ td:first-child,th:first-child{text-align:left}td:first-child{font-weight:650}tr.
 <section><div class="row"><h2>持倉與待成交</h2><small id="performance"></small></div>
 <div id="positions" class="scroll"></div><p id="orders"></p></section>
 <section><div class="row"><h2>量化篩選與基本面</h2><small id="count"></small></div>
-<p>淡綠色為研究候選。營收年增、淨利率、負債權益比與近四季本益比取自 Yahoo Finance 當下快照。財季日不等同公告日。</p>
+<p>淡綠色為研究候選。營收年增、淨利率、負債權益比與近四季本益比取自 Yahoo Finance 當下快照。財季日不等同公告日。技術分數用於排序，與方向機率分列。</p>
 <div id="facts" class="scroll"></div>
 <details><summary>篩選條件與資料限制</summary><p>本益比介於 0 至 60 倍且為正，營收成長與淨利率皆為正，負債權益比不超過 200%。金融業另評。台股證交所月營收與估值、美股 SEC 申報提供核對，與 Yahoo 更新時間或計算方式可能不同。門檻屬試行假設。</p></details></section>
 <div class="grid">
@@ -105,10 +105,11 @@ function research(b){
  const tw=market==='TW',items=b.rows||[],picks=b.picks||[];
  text('count',items.length+' 檔　·　'+picks.length+' 檔入選');
  const sorted=[...items].sort((x,y)=>Number(picks.includes(y.ticker))-Number(picks.includes(x.ticker)));
- const labels=['代號','選股與複核','事件','技術分數','6 月報酬','12 月報酬','本益比','營收年增','淨利率','負債權益比','財季截止',
+ const joint=b.ranking==='Kronos-base';
+ const labels=['代號','選股與複核','事件','技術分數',...(joint?['強弱百分位','個股 20 日上漲率','大盤 20 日上漲率','機率依據']:[]),'6 個月報酬','12 個月報酬','本益比','營收年增','淨利率','負債權益比','財季截止',
   ...(tw?['月營收年月','月營收年增','證交所 PE','證交所 PB']:['SEC 最新財報']),'公司','資料取得'];
  table('facts',labels,sorted.map(r=>[[r.ticker,r.flags.join('、')||r.review||(picks.includes(r.ticker)?'候選':'暫緩'),
-  r.event_ids.length,b.ranking==='月動能'?pct(r.score):num(r.score,4),pct(r.six),pct(r.year),num(r.pe),pct(r.growth),pct(r.margin),pct(r.debt),r.quarter||'—',
+  r.event_ids.length,b.ranking==='月動能'?pct(r.score):num(r.score,4),...(joint?[pct(r.percentile),pct(r.stock_up20),pct(r.index_up20),r.model?(r.prior_only?'歷史先驗':'模型'):'—']:[]),pct(r.six),pct(r.year),num(r.pe),pct(r.growth),pct(r.margin),pct(r.debt),r.quarter||'—',
   ...(tw?[r.revenue_month||'—',pct(r.monthly),num(r.twse_pe),num(r.twse_pb)]:[r.filed?[r.filing+' '+r.filed,r.document]:'—']),
   r.name||'—',clock(r.seen)],picks.includes(r.ticker)]));
  const events=$('events');events.replaceChildren();

@@ -24,6 +24,10 @@ python -m quant_trader.cli serve
 
 開啟 [http://127.0.0.1:3000/](http://127.0.0.1:3000/)。有資料庫時只要執行 `serve`。交易頁直接查詢資料庫，右上角連到已有的研究報表。
 
+### 前瞻虛擬帳戶
+
+先在已備妥交易總覽資料庫的環境執行 `python -m quant_trader.execution.briefing`，再用 `serve` 開啟 [本機虛擬帳戶](http://127.0.0.1:3000/practice)。台股 100 萬台幣、美股 3 萬美元，分開啟動。詳細的[盤前排程、財報、消息來源、技術模型、選用 LLM 與獨立停損](docs/practice.md)均限模擬。用 `python scripts/package_practice.py` 打包已備妥的交易總覽、月調倉研究和盤前資料。
+
 ### 月調倉與停損
 
 有原個股及擴大池快照時執行 `python -m research.swing`。交易總覽右上角可查[月調倉、建倉時機與停損對照](docs/swing.md)。盤中報價頁提供[持股異常與停損模擬](docs/live.md#波段持股觀察)。只做多，與每日模擬帳戶分開。
