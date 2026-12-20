@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Quant Trader · 量化總覽</title>
 <style>
 *{box-sizing:border-box}
@@ -96,6 +97,10 @@ header b{display:flex;align-items:center;gap:10px;white-space:nowrap}
 #toolsRow{margin:0 0 4px}
 #markets button[aria-pressed=true]{background:#066b67;color:white}
 #period{font-size:13px}
+#focus{background:#f4f8fa;border:1px solid var(--line,#dae5e9);border-radius:10px;margin:12px 0;padding:13px}
+#checks{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));margin:11px 0 5px}
+#checks b,#checks small{display:block}#checks b{font-size:13px;margin:4px 0}
+#focus select{max-width:100%;margin:0;font-weight:650}
 #screenWarning{background:#fff5e3;color:#815418;padding:10px 14px;border-radius:9px}
 #navOverview{display:flex;gap:20px;flex-wrap:wrap;border-bottom:1px solid #cedce4;margin-top:20px}
 #navOverview button{border-bottom:3px solid transparent;padding:7px 1px 10px;color:#526b7e;font-weight:650;border-radius:0}
@@ -185,6 +190,10 @@ section{scroll-margin-top:calc(var(--bar) + 16px)}
   </div>
  </div>
  <div id="today"></div>
+ <div id="focus">
+ <div class="row"><select id="focusTicker" aria-label="查看量化依據"></select>
+ <div><button id="toChart" class="headlink">K 線預測 →</button><button id="toMonitor" class="headlink">市場觀察 →</button></div></div>
+ <div id="checks"></div><p id="focusNote"></p></div>
  <div class="scroll"><table id="universe">
   <thead><tr><th>標的 ↗</th><th>策略狀態</th><th>進場型態</th><th>60 日強度排名</th><th>半年漲跌</th><th>ATR 占比</th><th>篩選依據</th></tr></thead>
   <tbody id="signals"></tbody>
@@ -251,17 +260,62 @@ const colors={etf:"#087e77",stocks:"#7743ba",etf_100:"#294e9c",etf_60:"#cf721a",
 const diffText=v=>Math.abs(v)<.00005?"相近":(v<0?"低 ":"高 ")+(Math.abs(v)*100).toFixed(2)+" 個百分點";
 const stateName={RISK_ON:"風險偏好",NEUTRAL:"中性",RISK_OFF:"避險"};
 const localPages={home:"量化總覽",compare:"策略與風險比較"};
-let view="home", horizon=20;
+let view="home", horizon=20, focusTicker;
+const initial=new URLSearchParams(location.hash.slice(1));
+if(["TW","US"].includes(initial.get("market")))market=initial.get("market");
+const requested=initial.get("ticker");
+if(marketRows().some(r=>r.symbol===requested))focusTicker=requested;
+else if(requested){
+ $("screenWarning").hidden=false;
+ $("screenWarning").textContent="這檔標的尚無 Kronos 預測。以下為原研究清單，擴大池行情請回交易總覽查看。";
+}
+function selectFocus(ticker){
+ focusTicker=ticker;
+ $("focusTicker").value=ticker;
+ const r=marketRows().find(r=>r.symbol===ticker);
+ if(!r)return;
+ const group=$("checks");group.replaceChildren();
+ const s=r.signals,q=r.quality;
+ function field(title,main,hint){
+  const box=node(group,"div","");
+  node(box,"small",title);node(box,"b",main);node(box,"small",hint);
+ }
+ if(s){
+  const labels={macd:"MACD",pullback:"拉回",breakout:"放量突破",trend:"均線趨勢"};
+  field("技術條件",Object.entries(s.technical).map(([k,v])=>(labels[k]||k)+(v?" ✓":" ×")).join("　"),
+   "RSI "+(s.rsi?.toFixed(2)??"—")+"　ATR 占收盤 "+pct(s.atr_pct));
+  if(s.profile==="stocks"){
+   field("產業鏈強度",s.chain.toFixed(2)+"　"+s.chains.join("、"),s.chain_gate==null?"用於候選排序":"須高於 "+s.chain_gate+"，採先前已收盤的美股資料");
+   if(r.market==="TW")field("法人籌碼加分",s.chip?.toFixed(2)??"資料不足",s.chip_day?"外資與投信截至 "+s.chip_day:"策略以 0 分處理");
+  }
+ }
+ field("量價動能研究",r.trend?"符合多頭條件":"未達多頭條件","半年漲跌 "+pct(r.momentum)+"，流動性與波動條件"+(r.liquid?"符合":"未達"));
+ if(q)field("基本面研究 · "+q.as_of,q.passed==null?"資料不足":q.passed?"符合研究條件":"未達研究條件",
+   market==="TW"?"本益比 "+(q.pe?.toFixed(2)??"—")+"　歷史門檻 "+(q.cutoff?.toFixed(2)??"—"):"負債占資產 "+pct(q.liability_ratio)+(q.estimated?"（估算）":""));
+ $("focusNote").textContent=(s?.candidate?"同組候選第 "+s.candidate+" 名":s?.reasons.join("、")||"無完整策略判讀")+"。動能及基本面研究不參與策略篩選。";
+ $("toMonitor").hidden=!data.pages.monitor;
+}
+$("focusTicker").onchange=e=>selectFocus(e.target.value);
+$("toChart").onclick=()=>changeView("forecast",focusTicker);
+$("toMonitor").onclick=()=>changeView("monitor",focusTicker);
 function syncFrame(frame){
- if(frame.dataset.ready && frame.id!=="view-monitor"){
+ if(frame.dataset.ready){
+  if(frame.id==="view-monitor"){
+   frame.contentWindow.postMessage({market,ticker:focusTicker,watch:data.screen||[]},"*");
+   return;
+  }
   frame.contentWindow.postMessage({market,horizon,ticker:frame.dataset.ticker},"*");
   delete frame.dataset.ticker;
  }
 }
 window.addEventListener("message",event=>{
  const frame=$("view-"+view);
- if(!frame || event.source!==frame.contentWindow || !["forecast","accuracy","broad"].includes(view))return;
+ if(!frame || event.source!==frame.contentWindow || !["forecast","accuracy","broad","monitor"].includes(view))return;
  if(["TW","US"].includes(event.data?.market))market=event.data.market;
+ if(marketRows().some(r=>r.symbol===event.data?.ticker)){
+  if(event.data.ticker!==focusTicker)$("filter").value="all";
+  focusTicker=event.data.ticker;frame.dataset.active=focusTicker;
+ }
  if([5,20,60].includes(event.data?.horizon))horizon=event.data.horizon;
 });
 function node(parent,tag,text,cls=""){
@@ -304,6 +358,8 @@ function changeView(name,ticker){
   frame.srcdoc=data.pages[view].replace("<header>",styles+"<header>");
   $("views").append(frame);
  }
+ if(view==="forecast" && !ticker && focusTicker!==frame.dataset.active && marketRows().some(r=>r.symbol===focusTicker))ticker=focusTicker;
+ if(ticker)frame.dataset.active=ticker;
  if(ticker)frame.dataset.ticker=ticker;
  syncFrame(frame);
 }
@@ -382,8 +438,11 @@ function tickerButton(tr,r){
  const button=node(tr.insertCell(),"button","","ticker");
  const code=r.symbol.replace(".TW","");
  node(button,"span",code,"code");button.append(r.name);
- button.setAttribute("aria-label",code+" "+r.name+" K 線與量化依據");
- tr.onclick=()=>changeView("forecast",r.symbol);
+ button.setAttribute("aria-label",code+" "+r.name+" 量化依據");
+ tr.onclick=()=>{
+  subview="daily";selectPanel(subview);selectFocus(r.symbol);
+  $("focus").scrollIntoView({block:"center"});
+ };
 }
 function financials(companies){
  const taiwan=market==="TW",stamp=companies.find(r=>r.quality).quality.as_of;
@@ -415,7 +474,7 @@ function daily(list){
  if(!list.length)return;
  const stock=list.find(r=>r.signals?.profile==="stocks")?.signals;
  const group=stock||list.find(r=>r.signals)?.signals;
- $("screenDate").textContent=list[0].day+" 收盤　·　選擇標的查看 K 線與量化依據";
+ $("screenDate").textContent=list[0].day+" 收盤　·　點標的查看量化依據";
  const today=$("today");today.replaceChildren();
  today.dataset.state=group?.regime||"";
  const count=list.filter(r=>r.signals?.candidate).length;
@@ -452,6 +511,11 @@ function daily(list){
   return (s.candidate?0:1000)+(s.profile==="etf"?100:0)+(s.candidate||s.rs_rank||99);
  }
  rows.sort((a,b)=>order(a)-order(b)||a.symbol.localeCompare(b.symbol));
+ const choices=rows.length?rows:list;
+ $("focus").hidden=!rows.length;
+ $("focusTicker").replaceChildren(...choices.map(r=>new Option(r.symbol+"　"+r.name,r.symbol)));
+ const preferred=choices.find(r=>r.symbol===focusTicker)||choices.find(r=>r.symbol==="2330.TW")||choices[0];
+ selectFocus(preferred.symbol);
  $("signals").replaceChildren();
  $("noMatches").hidden=rows.length>0;
  for(const r of rows){

@@ -1,4 +1,5 @@
 """整合現有樣本外比較檔，離線輸出單檔儀表板。"""
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -45,10 +46,14 @@ def _screen_rows(snapshot: Path, forecast: str) -> list | None:
         return None
     try:
         chart, _ = json.JSONDecoder().raw_decode(source.lstrip())
-        screen = json.loads(snapshot.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        content = snapshot.read_bytes()
+        screen = json.loads(content)
+    except (json.JSONDecodeError, UnicodeDecodeError):
         return None
     if not isinstance(chart, dict) or not isinstance(screen, dict):
+        return None
+    digest = chart.get("screen_sha256")
+    if digest is not None and digest != hashlib.sha256(content).hexdigest():
         return None
     stamp = screen.get("generated")
     if not isinstance(stamp, str) or not stamp.strip() or chart.get("generated") != stamp:
@@ -68,6 +73,11 @@ def _screen_rows(snapshot: Path, forecast: str) -> list | None:
             return None
         if not row.get("day") or item["live"].get("day") != row["day"]:
             return None
+        if digest:
+            if item.get("name") != row.get("name") or item["live"].get("last") != row.get("last"):
+                return None
+            continue
+        # 相容舊版同時含篩選內容的預測頁。
         if any(item.get(k) != row.get(k) for k in ("quality", "signals", "profile", "name", "sector")):
             return None
         if any(item["live"].get(k) != row.get(k) for k in ("last", "momentum", "trend", "liquid")):

@@ -257,30 +257,38 @@ def render(payload, directory):
         table = pd.read_csv(scores)
         evidence = table.loc[table.source == "holdout", ["market", "horizon", "dates", "end", "raw_coverage", "hv_coverage"]]
         payload = dict(payload, evidence=evidence.to_dict("records"))
-    data = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     directory.mkdir(parents=True, exist_ok=True)
     page = directory / "forecast.html"
+    if "entries" in payload:
+        rows, prices = [], {}
+        for symbol, item in payload["entries"].items():
+            live = item["live"]
+            context = {k: item.get(k) for k in ("signals", "sector", "flows", "profile", "quality")}
+            rows.append(dict(symbol=symbol, name=item["name"], market=item["market"], day=live["day"],
+                             last=live["last"], momentum=live["momentum"], trend=live["trend"],
+                             liquid=live["liquid"], **context))
+            prices[symbol] = dict(name=item["name"], market=item["market"])
+            for mode in ("live", "replay"):
+                if mode in item:
+                    prices[symbol][mode] = {k: v for k, v in item[mode].items()
+                                           if k not in ("momentum", "trend", "liquid")}
+        snapshot = dict(generated=payload["generated"], rows=rows)
+        content = json.dumps(snapshot, ensure_ascii=False, allow_nan=False).encode()
+        tmp = directory / "forecast_screen.tmp"
+        tmp.write_bytes(content)
+        tmp.replace(directory / "forecast_screen.json")
+        payload = dict(payload, entries=prices, screen_sha256=hashlib.sha256(content).hexdigest())
+    data = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     tmp = page.with_suffix(".tmp")
     tmp.write_text(template.replace("__DATA__", data), encoding="utf-8")
     tmp.replace(page)
-    if "entries" in payload:
-        rows = []
-        for symbol, item in payload["entries"].items():
-            live = item["live"]
-            rows.append(dict(symbol=symbol, name=item["name"], market=item["market"], day=live["day"],
-                             last=live["last"], momentum=live["momentum"], trend=live["trend"],
-                             liquid=live["liquid"], signals=item.get("signals"), sector=item.get("sector"),
-                             profile=item.get("profile"), quality=item.get("quality")))
-        snapshot = dict(generated=payload["generated"], rows=rows)
-        tmp.write_text(json.dumps(snapshot, ensure_ascii=False, allow_nan=False), encoding="utf-8")
-        tmp.replace(directory / "forecast_screen.json")
     return page
 
 
 def main():
     parser = argparse.ArgumentParser(description="Kronos-base 盤後預測與歷史回放")
     parser.add_argument("--symbols", nargs="+", choices=SYMBOLS, default=SYMBOLS)
-    parser.add_argument("--prices-only", action="store_true", help="只讀價格，略過產業與法人")
+    parser.add_argument("--prices-only", action="store_true", help="只讀價格，略過策略、基本面、產業與法人")
     args = parser.parse_args()
     data = build(args.symbols, pd.Timestamp.now(tz="UTC"), context=not args.prices_only)
     directory = resolve_path("reports")

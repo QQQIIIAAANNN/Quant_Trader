@@ -43,6 +43,10 @@ def main(argv: list[str] | None = None) -> None:
     monitor.add_argument("--days", type=int, default=14)
     monitor.add_argument("--news-only", action="store_true", help="只更新事件，行情保留上次日期")
     monitor.add_argument("--model-dir", default=os.getenv("NEWS_MODEL_DIR"), help="本機新聞語言模型目錄")
+    commands.add_parser("refresh-db", help="重播各組回測，更新交易儀表板資料庫")
+    web = commands.add_parser("serve", help="啟動 SQLite 交易儀表板")
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", type=int, default=3000)
     commands.add_parser("dashboard", help="離線整合台美股樣本外回測結果")
     commands.add_parser("fetch", help="下載並快取行情與總經資料")
     backtest = commands.add_parser("backtest", help="執行回測")
@@ -63,6 +67,14 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("yfinance").setLevel(logging.ERROR)
+    if args.command == "refresh-db":
+        from quant_trader.backtest.ledger import rebuild
+        rebuild()
+        return
+    if args.command == "serve":
+        from quant_trader.backtest.server import serve
+        serve(resolve_path("data/dashboard.sqlite"), resolve_path("reports/dashboard.html"), args.host, args.port)
+        return
     settings, universe = load_profile(args.profile)
     if getattr(args, "latest", False) and not settings["data"].get("panel_dir"):
         parser.error("只有 broad 需要 --latest，其他設定預設已使用當日資料")

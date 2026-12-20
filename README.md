@@ -12,6 +12,18 @@
 - 參數：`config/settings.yaml`（覆寫：ETF `config/settings_etf.yaml`、個股 `config/settings_stocks.yaml`）；掃描範圍 `config/sweep_*.yaml`
 - 股票池：`config/universe.yaml`（個股）、`config/universe_etf.yaml`（市值型 ETF）
 
+## 交易儀表板
+
+[SQLite 交易研究與逐日回看](docs/live.md)可查台美股原個股、擴大個股、原 ETF 與多元 ETF。可追查訊號日、買賣換股、每日持倉及逐檔損益，點選成交可定位到歷史 K 線。先備妥固定批次，再更新資料庫。
+
+```bash
+python -m research.broad.snapshot
+python -m quant_trader.cli refresh-db
+python -m quant_trader.cli serve
+```
+
+開啟 [http://127.0.0.1:3000/](http://127.0.0.1:3000/)。有資料庫時只要執行 `serve`。交易頁直接查詢資料庫，右上角連到已有的研究報表。
+
 ## 擴大池研究
 
 [完整實測](docs/backtest_broad.md) · [重跑方式](research/broad/README.md)
@@ -88,7 +100,8 @@ python -m quant_trader.cli paper --start 2026-01-02  # 首次執行時從指定�
 
 | 輸出 | 位置 |
 |---|---|
-| 量化儀表板 | `reports/dashboard.html`，單檔可離線開啟 |
+| 交易總覽 | `data/dashboard.sqlite`，用 `serve` 查詢 |
+| 量化研究快照 | `reports/dashboard.html`，單檔可離線開啟 |
 | K 線與驗證 | `reports/forecast.html`、`reports/accuracy.html`、`reports/validation/*.csv` |
 | 回測報表 | `reports/<profile>_<period>.html`（互動圖表）、`_summary.md`、`_equity.csv`、`_trades.csv` |
 | 模擬帳戶 | `data/paper/<profile>_<market>.json`（移走即重新開始）、報表 `reports/paper_<profile>.html` |
@@ -98,7 +111,7 @@ python -m quant_trader.cli paper --start 2026-01-02  # 首次執行時從指定�
 完成 etf 和 stocks 的 `compare --period oos` 後，執行 `python -m quant_trader.cli dashboard`。用瀏覽器開啟 [量化儀表板](docs/forecast.md) `reports/dashboard.html`，只需攜帶這個檔案。
 
 - **量化總覽**可切換台美股，對照主動個股與 0050、SPY 的年化報酬、最大回撤、扣費交易勝率及逐月勝出比例。「回測結論」列出主動 ETF、現金配置及已完成的訊號實驗。
-- **盤後篩選**與**個股基本面**使用 `research.kronos.chart` 的同批資料。點選標的進入日、週、月 K，按「展開量化依據」查看入選或被排除的原因。基本面需先依[研究說明](research/trend/README.md)準備本機資料。
+- **盤後篩選**與**個股基本面**使用 `research.kronos.chart` 的同批資料。點選標的顯示篩選依據，可再切換 K 線預測或市場觀察。基本面需先依[研究說明](research/trend/README.md)準備本機資料。
 - **策略比較**提供淨值、回撤與各項研究明細。已產生的 K 線、[市場觀察](docs/monitor.md)和預測驗證會一併內嵌。缺少選用資料時仍可讀取回測。
 
 `data/`、`reports/`、`logs/` 不進版控。

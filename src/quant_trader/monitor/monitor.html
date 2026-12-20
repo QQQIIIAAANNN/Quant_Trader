@@ -36,12 +36,21 @@ article small{display:block;margin-top:3px}
 aside{border-left:3px solid #1a8878;padding-left:10px;margin:6px 0;font-size:14px}
 #health{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}
 @media(max-width:640px){main,header div{padding-inline:12px}section,details{padding:13px}article{display:block}h1{font-size:22px}nav,select{font-size:13px}button{padding:6px 9px}}
+#tickerStudy .scroll{max-height:none}
+#tickerStudy select{max-width:100%}
+#tickerStudy h3{font-size:14px;margin:10px 0 2px}
+#tickerStudy td,#tickerStudy th{padding:7px 8px}
 </style>
 <header><div><b>QUANT TRADER</b><span id="stamp"></span></div></header>
 <main>
 <h1>台股成交與政策事件</h1>
 <p>研究觀察用　／　時間均為台北時間　／　未連動模擬盤</p>
 <details id="sources"><summary id="summary"></summary><div id="health"></div></details>
+<section id="tickerStudy" hidden>
+<div class="row"><h2>個股籌碼與產業成交</h2><select id="watchedTicker" aria-label="觀察標的"></select></div>
+<p id="sectorShare"></p><h3>三大法人淨買超 · 張</h3>
+<div class="scroll"><table><thead><tr><th>法人</th><th>當日</th><th>5 日</th><th>20 日</th><th>連續</th></tr></thead><tbody id="netFlow"></tbody></table></div>
+<small id="flowNote"></small></section>
 <section id="market">
 <div class="row"><h2 id="day">尚無完整行情</h2><nav><button id="sectors">產業排行</button><button id="stocks">個股前 50</button></nav></div>
 <p id="headline"></p>
@@ -69,6 +78,34 @@ const failed=Object.values(data.status).filter(x=>x.startsWith('失敗')).length
 $('summary').textContent='本次擷取狀態 · '+(failed?failed+' 項異常':'完成')+'　查看各來源';
 $('sources').open=failed>0;
 for(const [k,v] of Object.entries(data.status))add($('health'),'span',k+' '+v,v.startsWith('失敗')?'warn':'');
+function showFlows(item){
+ const s=item.sector,fmt=n=>n==null?"資料不足":(n*100).toFixed(2);
+ $("sectorShare").textContent=item.day+"　"+(s?s.sector+" 成交占比 "+fmt(s.share)+"%，較前 5、20 日平均分別差 "+
+   [s.delta5,s.delta20].map(n=>n==null?"資料不足":fmt(n)+" 個百分點").join("、")+"。個股成交額第 "+s.rank+" 名。":"無同日台股產業資料。");
+ $("netFlow").replaceChildren();
+ for(const [i,nums] of (item.flows||[]).entries()){
+  const tr=$("netFlow").insertRow();
+  add(tr,"td",["外資","投信","自營商"][i]);
+  for(const x of nums.slice(0,3))add(tr,"td",x.toLocaleString("zh-TW",{maximumFractionDigits:1}));
+  const n=nums[3];add(tr,"td",n===0?"持平":(n>0?"買":"賣")+Math.abs(n)+" 日");
+ }
+ $("flowNote").textContent=item.flows?"正數表示淨買超。連續天數最多回看 20 個交易日。成交占比不能代表淨流入。":
+  item.market==="US"||item.profile==="etf"?"三大法人統計僅涵蓋台股個股。":"當日或近 20 日資料不完整。";
+}
+window.addEventListener("message",event=>{
+ if(parent===window||event.source!==parent||!Array.isArray(event.data?.watch))return;
+ const {watch,ticker,market}=event.data;
+ $("tickerStudy").hidden=!watch.length;
+ if(!watch.length)return;
+ const select=$("watchedTicker");
+ select.replaceChildren(...watch.map(r=>new Option(r.symbol+"　"+r.name,r.symbol)));
+ const item=watch.find(r=>r.symbol===ticker&&r.market===market)||watch.find(r=>r.market===market)||watch[0];
+ select.value=item.symbol;showFlows(item);
+ select.onchange=()=>{
+  const r=watch[select.selectedIndex];showFlows(r);
+  parent.postMessage({market:r.market,ticker:r.symbol},"*");
+ };
+});
 function table(sector){
  $('sectors').setAttribute('aria-pressed',sector);
  $('stocks').setAttribute('aria-pressed',!sector);
