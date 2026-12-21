@@ -53,16 +53,17 @@ def extract(client, event_id, text):
 
 
 def pending(db, meta):
-    """增量只讀尚未以同模型與提示完成的原文，避免重掃舊推論。"""
+    """增量只讀訓練截止日之後、尚未以同模型與提示完成的原文；截止日前的結果不能驗證，不浪費推論。"""
     return db.execute(
         """SELECT event_id,fields FROM raw LEFT JOIN facts USING(event_id)
-        WHERE payload IS NULL OR json_extract(payload,'$.model') IS NOT ?
+        WHERE published_at > ? AND (payload IS NULL OR json_extract(payload,'$.model') IS NOT ?
         OR json_extract(payload,'$.version') IS NOT ?
         OR json_extract(payload,'$.quantization') IS NOT ?
         OR json_extract(payload,'$.cutoff') IS NOT ?
-        OR json_extract(payload,'$.prompt_version') IS NOT ?
+        OR json_extract(payload,'$.prompt_version') IS NOT ?)
         ORDER BY published_at DESC""",
-        [
+        [f"{meta['cutoff']}T23:59:59.999999+08:00"]
+        + [
             meta[k]
             for k in ("model", "version", "quantization", "cutoff", "prompt_version")
         ],

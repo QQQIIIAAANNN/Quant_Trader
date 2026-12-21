@@ -1,6 +1,8 @@
-version: 1
-effective: '2026-12-20'
-momentum: monthly
-profile: standard
-sleeves: {TW: [M, E1], US: [M]}
+# v2（2026-12-21）：修正回撤煞車永久鎖死後重跑選拔。動能改 MACD＋保守風控，
+# 依事前規則台股與美股都只選出 M。v1 在錯誤煞車下選出，帳戶作廢。
+version: 2
+effective: '2026-12-21'
+momentum: macd
+profile: conservative
+sleeves: {TW: [M], US: [M]}
 review: false

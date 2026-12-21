@@ -1,9 +1,9 @@
-# 模擬盤 v1
+# 模擬盤 v2
 
-2026-12-20 依[選拔紀錄](strategy_selection.md)設定，僅模擬交易。安裝專案依賴後，啟用虛擬環境並在專案根目錄執行 `python -m quant_trader.execution.paper_core`。Windows 可用 `scripts\daily.bat` 呼叫同一入口，輸出至 logs/daily.log，建議台北時間週二至週六 06:30。加 `--check` 使用隔離帳戶，不寫正式帳戶及候選。
+2026-12-21 依[選拔紀錄](strategy_selection.md)升為 v2：台股、美股都只啟用 MACD 動能 M。v1（2026-12-20）在回撤煞車錯誤下選出，已作廢，`data/paper/core/v1/` 保留由使用者處置。依同一設定，僅模擬交易。安裝專案依賴後，啟用虛擬環境並在專案根目錄執行 `python -m quant_trader.execution.paper_core`。Windows 可用 `scripts\daily.bat` 呼叫同一入口，輸出至 logs/daily.log，建議台北時間週二至週六 06:30。加 `--check` 使用隔離帳戶，不寫正式帳戶及候選。
 
 - 第一次空手從各市場最新已收盤日開始，台股 100 萬台幣、美股 3 萬美元。開盤成交由收盤後日線回填，重跑同一日不重複成交。需 Yahoo Finance 和 FRED。DGS2 下載失敗時只接受同源且距終日不超過五天的快取。
-- `data/paper/core/v1/{市場}.json` 保存設定、持倉、未成交、逐筆成交和每日淨值。每版獨立存檔，參數有異須先升版。舊 paper 和 practice.sqlite 原地保留，使用者可自行決定續用舊帳戶或從新帳戶重來，兩者不合併。
+- `data/paper/core/v2/{市場}.json` 保存設定、持倉、未成交、逐筆成交和每日淨值。每版獨立存檔，參數有異須先升版。舊 paper 和 practice.sqlite 原地保留，使用者可自行決定續用舊帳戶或從新帳戶重來，兩者不合併。
 - M、V 每日檔供 Spec A 讀取。E 策略只採用 Spec A 產生的當日候選，缺檔會記錄且保留該額度現金。歷史研究不會自動產生未來候選。LLM 關閉。事件收集與交易排程獨立。
 
 ## 舊版 practice（非正式）

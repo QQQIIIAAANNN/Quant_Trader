@@ -1,5 +1,7 @@
 """歷史事件研究。只使用已有行情快取，通過研究篩選再執行單策略回測。"""
 
+from datetime import date
+
 import pandas as pd
 from quant_trader.backtest.costs import trade_cost
 from quant_trader.config import CONFIG_DIR, load_yaml, resolve_path
@@ -29,6 +31,16 @@ def net(market, entry, exit, dividend=0, tax_rate=0):
     ) / paid - 1
 
 
+def raw_close(symbol):
+    """台股填息需要未還原股利的收盤價；與行情快照同截止日快取。"""
+    from quant_trader.backtest.core import END
+    from quant_trader.data.market import fetch_raw_close
+    from quant_trader.data.store import cached
+
+    name = f"raw_{symbol}_2003-01-01_{END}"
+    return cached(name, lambda: fetch_raw_close(symbol, date(2003, 1, 1), END), resolve_path("data/cache"))
+
+
 def prices_for(market):
     result = {}
     for symbol in universe()[market]:
@@ -37,7 +49,10 @@ def prices_for(market):
             frame = pd.read_parquet(
                 max(paths, key=lambda p: p.stat().st_size)
             ).sort_index()
-            result[symbol] = frame.loc[~frame.index.duplicated()]
+            frame = frame.loc[~frame.index.duplicated()]
+            if market == "TW":
+                frame = frame.join(raw_close(symbol), how="left")
+            result[symbol] = frame
     return result
 
 
@@ -132,7 +147,8 @@ def signals(market, prices):
             elif kind in ("FinancialStatements", "SEC"):
                 yield from earnings(rows, market)
             elif kind == "DividendResult":
-                yield from dividends(rows, p)
+                notices = frame[frame.kind == "Dividend"].groupby("period").available_at.min().to_dict()
+                yield from dividends(rows.assign(announced_at=[notices.get(d) for d in rows.period]), p)
 
 
 def evaluate(rows, table, cfg, folder):

@@ -156,10 +156,11 @@ def test_incremental_extraction_and_number_boundary():
         ),
     )
     db = events.connect()
-    key = events.save(db, "TW", "X", "news", "2023-01-01", "RSS", "x", {"title": "120"})
+    events.save(db, "TW", "X", "news", "2023-01-01", "RSS", "old", {"title": "120"})
+    key = events.save(db, "TW", "X", "news", "2024-02-01", "RSS", "x", {"title": "120"})
     assert extract(client, key, "120") is None
     meta = client.metadata(VERSION)
-    assert len(pending(db, meta)) == 1
+    assert [k for k, _ in pending(db, meta)] == [key]
     db.execute("INSERT INTO facts VALUES(?,?,?)", (key, "2023-01-02", json.dumps(meta)))
     assert not pending(db, meta)
     assert len(pending(db, dict(meta, version="new"))) == 1

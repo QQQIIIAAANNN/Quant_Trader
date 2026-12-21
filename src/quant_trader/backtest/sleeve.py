@@ -163,6 +163,14 @@ def execute(account, cfg, day):
         )
 
 
+def recent_peak(account, portfolio):
+    """回撤從近 peak_window 個交易日的最高淨值起算；清倉後高點會隨時間退出視窗，煞車得以解除。"""
+    window = portfolio.get("peak_window")
+    if not window:
+        return account["peak"]
+    return max(h["equity"] for h in account["history"][-int(window):])
+
+
 def step_day(account, cfg, day, signals, reviews=None):
     """正式模擬盤與策略研究共用的單日流程。"""
     reviews = reviews or {}
@@ -200,7 +208,7 @@ def step_day(account, cfg, day, signals, reviews=None):
     equity = account["cash"] + invested
     account["peak"] = max(account["peak"], equity)
     account["history"].append(dict(day=str(day.date()), equity=equity, exposure=invested / equity))
-    budgets, scale, halt = limits(portfolio, cfg["sleeves"], macro, 1 - equity / account["peak"])
+    budgets, scale, halt = limits(portfolio, cfg["sleeves"], macro, 1 - equity / recent_peak(account, portfolio))
     account["budgets"] = budgets
     for row in signals:
         if row.action == "exit":

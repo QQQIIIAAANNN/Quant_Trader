@@ -24,7 +24,8 @@ def test_taiwan(tmp_path, monkeypatch):
         assert len(result) == int(offset >= 0)
         assert (result.available_at <= cutoff).all()
     report = [dict(date="2019-03-31", type="EPS", value=1)]
-    assert f.taiwan("X", "FinancialStatements", report, {}).empty
+    fallback = f.taiwan("X", "FinancialStatements", report, {}).available_at.iloc[0]
+    assert fallback == f.local("2019-05-15 23:59:59")
     row = dict(
         end=pd.Timestamp("2019-03-31"),
         available=pd.Timestamp("2019-05-02"),
@@ -99,3 +100,17 @@ def test_report_release_time_and_revision():
         f.local("2021-04-15 23:59:59"),
     ]
     assert rows.EPS.tolist() == [1, 2]
+
+
+def test_dividend_notice_available_at_announcement():
+    notice = dict(
+        date="2026-12-16",
+        CashExDividendTradingDate="2026-12-10",
+        StockExDividendTradingDate="",
+        AnnouncementDate="2026-11-25",
+        AnnouncementTime="17:13:12",
+    )
+    row = f.taiwan("2330.TW", "Dividend", [notice], {}).iloc[0]
+    assert row.period == pd.Timestamp("2026-12-10")
+    assert row.available_at == f.local("2026-11-25 17:13:12")
+    assert f.taiwan("2330.TW", "Dividend", [dict(notice, AnnouncementDate="")], {}).empty

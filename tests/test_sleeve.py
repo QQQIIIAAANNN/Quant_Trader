@@ -168,3 +168,12 @@ def test_paper_reads_only_closed_signals(cfg, tmp_path, monkeypatch):
     assert [f["side"] for f in later["fills"]] == ["BUY", "SELL"]
     assert later["fills"][1]["day"] == str(days[3].date())
     assert len(later["history"]) == 5
+
+
+def test_drawdown_brake_releases_after_peak_leaves_window():
+    from quant_trader.backtest.sleeve import recent_peak
+
+    account = dict(peak=100.0, history=[dict(equity=e) for e in [100.0, 80.0, 80.0, 80.0]])
+    assert recent_peak(account, {}) == 100.0
+    assert recent_peak(account, {"peak_window": 4}) == 100.0
+    assert recent_peak(account, {"peak_window": 3}) == 80.0

@@ -1,4 +1,4 @@
 methods: [macd, monthly]
 profiles:
-  standard: {}
+  standard: {target_atr: 0.003, sector_cap: 0.35, half_drawdown: 0.10, stop_drawdown: 0.15}
   conservative: {target_atr: 0.002, sector_cap: 0.25, half_drawdown: 0.08, stop_drawdown: 0.12}

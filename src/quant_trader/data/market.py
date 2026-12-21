@@ -30,6 +30,18 @@ def fetch_ohlcv(ticker: str, start: date, end: date) -> pd.DataFrame:
     return normalize_ohlcv(raw)
 
 
+def fetch_raw_close(ticker: str, start: date, end: date) -> pd.DataFrame:
+    """未還原股利的收盤價（僅隨拆股調整），供填息判斷。回傳單欄 raw_close。"""
+    raw = yf.Ticker(ticker).history(start=start, end=end + timedelta(days=1), auto_adjust=False)
+    if raw.empty:
+        raise ValueError(f"查無行情：{ticker}")
+    index = pd.DatetimeIndex(raw.index)
+    if index.tz is not None:
+        index = index.tz_localize(None)
+    frame = pd.DataFrame({"raw_close": raw["Close"].astype(float).to_numpy()}, index=index.normalize().rename("date"))
+    return frame[~frame.index.duplicated(keep="last")].sort_index()
+
+
 def normalize_ohlcv(raw: pd.DataFrame) -> pd.DataFrame:
     frame = raw.rename(columns=str.lower)[COLUMNS].astype(float)
     index = pd.DatetimeIndex(raw.index)

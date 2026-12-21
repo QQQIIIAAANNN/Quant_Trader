@@ -18,6 +18,7 @@ DATASETS = {
     "CashFlowsStatement": 2000,
     "PER": 2005,
     "DividendResult": 2003,
+    "Dividend": 2003,
 }
 KEYS = ["symbol", "kind", "period", "available_at", "source_id"]
 NY = "America/New_York"
@@ -53,8 +54,17 @@ def taiwan(symbol, kind, rows, dates):
             period += pd.offsets.MonthEnd()
         elif kind in ("PER", "DividendResult"):
             day = period
+        elif kind == "Dividend":
+            # 股利政策表：period 為除權息交易日，可得時間為該日期的公告時間
+            ex = row.get("CashExDividendTradingDate") or row.get("StockExDividendTradingDate")
+            if not ex or not row.get("AnnouncementDate"):
+                continue
+            period = pd.Timestamp(ex)
+            row["published_at"] = f"{row['AnnouncementDate']} {row.get('AnnouncementTime') or '23:59:59'}"
+            day = None
         else:
-            day = dates.get(period) if period.year >= 2015 else deadline(period)
+            # 2015 起優先用電子書實際申報日；沒有快取時退回法定期限（逾期申報極少，屬保守近似）
+            day = dates.get(period, deadline(period)) if period.year >= 2015 else deadline(period)
         stamp = row.get("published_at")
         if pd.notna(stamp) and stamp != "":
             available = local(stamp)
@@ -64,7 +74,7 @@ def taiwan(symbol, kind, rows, dates):
             available = local(day) + pd.Timedelta(hours=23, minutes=59, seconds=59)
         else:
             continue
-        if available.date() < period.date():
+        if kind != "Dividend" and available.date() < period.date():
             continue
         result.append(
             dict(
@@ -218,6 +228,27 @@ def refresh(market, symbol, kind, cik=None):
     return len(frame)
 
 
+def write_splits(symbol):
+    """以 Yahoo 拆股紀錄寫出拆股帳本；除權日開盤生效。沒有拆股也寫空帳本，代表已核對。"""
+    import yfinance as yf
+
+    events = yf.Ticker(symbol).splits
+    if events is None:
+        raise ValueError("查無拆股紀錄")
+    index = pd.DatetimeIndex(events.index)
+    days = index.tz_localize(None) if index.tz is not None else index
+    ledger = pd.DataFrame(
+        dict(
+            effective_at=[pd.Timestamp(d.date()).tz_localize(NY) + pd.Timedelta(hours=9, minutes=30) for d in days],
+            ratio=events.astype(float).to_numpy(),
+        )
+    )
+    folder = ROOT / "US" / symbol
+    folder.mkdir(parents=True, exist_ok=True)
+    ledger.to_csv(folder / "splits.csv", index=False)
+    return len(ledger)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("market", choices=["TW", "US"])
@@ -232,6 +263,8 @@ def main():
                 print(
                     s, kind, refresh(args.market, s, kind, mapping.get(s)), flush=True
                 )
+                if args.market == "US":
+                    print(s, "splits", write_splits(s), flush=True)
             except (requests.RequestException, ValueError, KeyError, TypeError) as e:
                 print(s, kind, type(e).__name__, flush=True)
                 failures += 1

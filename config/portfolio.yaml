@@ -1,7 +1,9 @@
+# 2026-12-21 修正回撤高點後重跑 B1，樣本內選出保守組（config/sweep_portfolio.yaml）
 max_positions: 8
 symbol_cap: 0.15
-sector_cap: 0.35
-target_atr: 0.003
-half_drawdown: 0.10
-stop_drawdown: 0.15
+sector_cap: 0.25
+target_atr: 0.002
+half_drawdown: 0.08
+stop_drawdown: 0.12
+peak_window: 252  # 回撤高點只看近一年，避免清倉後永久停買
 budgets: {M: 1, V: 1, E: 1}
