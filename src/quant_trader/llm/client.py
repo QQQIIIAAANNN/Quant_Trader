@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import re
 from datetime import date, datetime
 from threading import BoundedSemaphore
 from urllib.parse import urlparse
@@ -24,6 +25,15 @@ def load_config() -> dict:
     cfg = deep_merge(cfg, local)
     cfg["allowed_hosts"] = LOOPBACK | {urlparse(local["base_url"]).hostname} if local.get("base_url") else LOOPBACK
     return cfg
+
+
+REASONING = re.compile(r"^\s*<think>.*?</think>\s*", re.S)
+FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
+
+
+def strip_reasoning(text: str) -> str:
+    """推理模型會先輸出 <think> 區塊，部分伺服器另包 ```json；只保留後面的答案。"""
+    return FENCE.sub("", REASONING.sub("", text or "").strip())
 
 
 def headers(cfg) -> dict:
@@ -65,7 +75,7 @@ class Client:
                 "refusal"
             ):
                 raise RuntimeError("拒答或未完成")
-            return choice["message"]["content"]
+            return strip_reasoning(choice["message"]["content"])
 
     def run(self, task, key, version, instruction, data, schema):
         meta = self.metadata(version)

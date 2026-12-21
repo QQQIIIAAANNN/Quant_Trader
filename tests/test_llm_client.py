@@ -26,3 +26,9 @@ def test_remote_host_refused_without_local_override():
         assert "允許" in str(exc)
     else:
         raise AssertionError("應拒絕未允許的主機")
+
+
+def test_strip_reasoning_block_and_fence():
+    text = "<think>先想一下\n{}</think>\n```json\n{\"a\": 1}\n```"
+    assert client.strip_reasoning(text) == '{"a": 1}'
+    assert client.strip_reasoning('{"a": 1}') == '{"a": 1}'
