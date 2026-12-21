@@ -1,0 +1,7 @@
+# 複製成 config/llm.local.yaml（不入版控）後填寫。會覆蓋 llm.yaml 的同名欄位。
+base_url: http://你的主機:8080/v1
+api_key: ""        # 伺服器要求時才填
+model: ""          # 先執行 python -m quant_trader.llm.check 查可用模型
+version: ""        # 版本或模型檔雜湊
+quantization: ""
+cutoff: ""         # YYYY-MM-DD，訓練截止日不明時填模型公開日

@@ -9,13 +9,30 @@ from urllib.parse import urlparse
 
 import requests
 
-from quant_trader.config import CONFIG_DIR, load_yaml
+from quant_trader.config import CONFIG_DIR, deep_merge, load_yaml
 from quant_trader.data.events import TAIPEI, connect
+
+
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+LOCAL = CONFIG_DIR / "llm.local.yaml"
+
+
+def load_config() -> dict:
+    """llm.yaml 只允許回環位址；本機另存的 llm.local.yaml（不入版控）可指定區網端點與金鑰。"""
+    cfg = load_yaml(CONFIG_DIR / "llm.yaml")
+    local = load_yaml(LOCAL) if LOCAL.exists() else {}
+    cfg = deep_merge(cfg, local)
+    cfg["allowed_hosts"] = LOOPBACK | {urlparse(local["base_url"]).hostname} if local.get("base_url") else LOOPBACK
+    return cfg
+
+
+def headers(cfg) -> dict:
+    return {"Authorization": f"Bearer {cfg['api_key']}"} if cfg.get("api_key") else {}
 
 
 class Client:
     def __init__(self, cfg=None, transport=None):
-        self.cfg = cfg or load_yaml(CONFIG_DIR / "llm.yaml")
+        self.cfg = cfg or load_config()
         self.limit = BoundedSemaphore(max(1, int(self.cfg["max_concurrency"])))
         self.transport = transport or self.post
         self.offline = False
@@ -31,13 +48,14 @@ class Client:
 
     def post(self, body):
         url = self.cfg["base_url"].rstrip("/")
-        if urlparse(url).hostname not in {"localhost", "127.0.0.1", "::1"}:
-            raise ValueError("限本機端點")
+        if urlparse(url).hostname not in self.cfg.get("allowed_hosts", LOOPBACK):
+            raise ValueError("端點不在允許清單")
         with requests.Session() as session:
             session.trust_env = False
             r = session.post(
                 url + "/chat/completions",
                 json=body,
+                headers=headers(self.cfg),
                 timeout=self.cfg["timeout"],
                 allow_redirects=False,
             )

@@ -45,7 +45,7 @@ reports/events 下的 study 表依市場、規則、期間、年度與 7–8 月
 
 ## A3 本機萃取與複核
 
-在 config/llm.yaml 填本機 base_url（含 /v1）、model、version（版本或雜湊）、quantization、cutoff（日期，不明時採公開日）。伺服器停用連網與工具。程式只連回環位址，禁止重新導向，不帶工具，temperature 固定為零。設定留白或離線時略過，格式錯誤只重試一次。SQLite inference 以任務、識別碼、模型與提示版本去重，保留失敗狀態。原始模型檔不入庫。
+把 `config/llm.local.example.yaml` 複製成 `config/llm.local.yaml`（不入版控），填 base_url（含 /v1）、api_key（伺服器要求時）、model、version（版本或雜湊）、quantization、cutoff（日期，不明時採公開日），再執行 `python -m quant_trader.llm.check` 確認連線、可用模型與 JSON 回覆。伺服器停用連網與工具。程式只連回環位址或 llm.local.yaml 指定的主機，禁止重新導向，不帶工具，temperature 固定為零。設定留白或離線時略過，格式錯誤只重試一次。SQLite inference 以任務、識別碼、模型與提示版本去重，保留失敗狀態。原始模型檔不入庫。
 
 收集後執行 `python -m quant_trader.llm.extract`，數字須逐字出現在原文。以 `llm.review.daily(market,as_of,candidates,holdings)` 傳入當日候選與持股 DataFrame。提供 thesis、invalidation、horizon_days 及已知的 invalidation_status，搭配近 72 小時發布且已取得的事件與最新各類基本面。輸出 data/review/{市場}_{日期}.parquet 與 reports/events/{市場}_{日期}.md。未接入下單。
 
