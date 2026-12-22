@@ -16,14 +16,29 @@ import pandas as pd
 
 from quant_trader.backtest.core import END, PERIODS
 from quant_trader.config import CONFIG_DIR, load_yaml, resolve_path
-from quant_trader.data import fundamentals
 from quant_trader.data.market import fetch_many
+from quant_trader.strategy.ranking import (
+    FUNDAMENTAL,
+    POOL,
+    combine,
+    first_known,
+    industry_momentum,
+    momentum_6,
+    momentum_12_1,
+    pit_frame,
+    ranks,
+    valuation,
+)
+from quant_trader.strategy.ranking import (
+    eligible as wide_eligible,
+)
+from research import universe_wide
 
 TOP_N = 10
-ZONES = {"TW": "Asia/Taipei", "US": "America/New_York"}
-CLOSE = {"TW": pd.Timedelta(hours=13, minutes=30), "US": pd.Timedelta(hours=16)}
 LIQUIDITY = {"TW": 1e8, "US": 2e7}  # core：20 日成交值中位數下限（當地貨幣）
-WIDE_TOP = {"TW": 200, "US": 100}  # wide：每月依 60 日成交值中位數取前幾檔
+# 與 12-1 月動能合併測試的指標
+COMBINED = ["sue", "revenue_yoy", "revenue_yoy_3m", "revenue_high", "earnings_yield", "industry_mom"]
+COVERAGE = 0.9  # 基本面指標至少要涵蓋九成曾入選的股票
 BENCHMARK = {"TW": "0050.TW", "US": "SPY"}
 CALENDAR = {"TW": "^TWII", "US": "SPY"}
 
@@ -32,8 +47,6 @@ CALENDAR = {"TW": "^TWII", "US": "SPY"}
 
 
 def load_prices(market, universe):
-    from research import universe_wide
-
     anchors = fetch_many([BENCHMARK[market], CALENDAR[market]], date(2003, 1, 1), END, resolve_path("data/cache"))
     if universe == "core":
         universe = load_yaml(CONFIG_DIR / "universe_core.yaml")["markets"][market]["symbols"]
@@ -78,8 +91,8 @@ def technical(p):
     mid, sd = close.rolling(20).mean(), close.rolling(20).std()
     low9, high9 = low.rolling(9).min(), high.rolling(9).max()
     return {
-        "mom_12_1": close.shift(21) / close.shift(252) - 1,
-        "mom_6": close / close.shift(126) - 1,
+        "mom_12_1": momentum_12_1(close),
+        "mom_6": momentum_6(close),
         "mom_3": close / close.shift(63) - 1,
         "reversal_1m": -(close / close.shift(21) - 1),
         "high_52w": close / high.rolling(252).max(),
@@ -96,71 +109,6 @@ def technical(p):
 
 
 # ---------- 基本面指標（依實際可得時間對齊收盤）----------
-
-
-def effective(stamps, market, calendar):
-    """在收盤前可得者當日生效，收盤後才可得者次一交易日生效。"""
-    local = pd.DatetimeIndex(stamps).tz_convert(ZONES[market]).tz_localize(None)
-    days = (local - CLOSE[market]).ceil("D")
-    position = calendar.searchsorted(days, side="left")
-    return [calendar[i] if i < len(calendar) else None for i in position]
-
-
-def pit_frame(market, symbols, calendar, measure):
-    columns = {}
-    for s in symbols:
-        history = fundamentals.load(market, [s], f"{END} 23:59")
-        if history.empty:
-            continue
-        values = measure(history)
-        if values is None or values.dropna().empty:
-            continue
-        values = values.dropna()
-        days = effective(values.index, market, calendar)
-        series = pd.Series(values.to_numpy(), index=days).loc[lambda x: x.index.notna()]
-        columns[s] = series.groupby(level=0).last()
-    return pd.DataFrame(columns).reindex(calendar).ffill()
-
-
-def first_known(history, kind):
-    rows = history[history.kind == kind].sort_values("available_at")
-    return rows.drop_duplicates("period", keep="first").set_index("period").sort_index()
-
-
-def revenue_yoy(history):
-    rows = first_known(history, "MonthRevenue")
-    if rows.empty:
-        return None
-    months = rows.index.to_period("M")
-    revenue = pd.Series(rows.revenue.astype(float).to_numpy(), index=months)
-    yoy = revenue / revenue.reindex(months - 12).to_numpy() - 1
-    return pd.Series(yoy.to_numpy(), index=rows.available_at)
-
-
-def sue(history, column):
-    rows = first_known(history, "SEC" if column == "eps_diluted" else "FinancialStatements")
-    if rows.empty or column not in rows:
-        return None
-    rows = rows[rows[column].notna()]
-    rows = rows[~rows.index.to_period("Q").duplicated(keep="first")]
-    quarters = rows.index.to_period("Q")
-    eps = pd.Series(rows[column].astype(float).to_numpy(), index=quarters)
-    diff = eps - eps.reindex(quarters - 4).to_numpy()
-    scale = diff.shift(1).rolling(8, min_periods=4).std()
-    return pd.Series((diff / scale).to_numpy(), index=rows.available_at)
-
-
-def valuation(field, invert):
-    def measure(history):
-        rows = history[history.kind == "PER"].sort_values("available_at")
-        if rows.empty or field not in rows:
-            return None
-        value = rows[field].astype(float)
-        if invert:
-            value = (1 / value).where(value > 0, 0.0)
-        return pd.Series(value.to_numpy(), index=rows.available_at)
-
-    return measure
 
 
 def roe(history):
@@ -180,15 +128,18 @@ def roe(history):
 
 
 def fundamental(market, symbols, calendar):
+    as_of = f"{END} 23:59"
+
+    def frame(measure):
+        return pit_frame(market, symbols, calendar, measure, as_of)
+
     if market == "US":
-        return {"sue": pit_frame(market, symbols, calendar, lambda h: sue(h, "eps_diluted"))}
-    return {
-        "revenue_yoy": pit_frame(market, symbols, calendar, revenue_yoy),
-        "sue": pit_frame(market, symbols, calendar, lambda h: sue(h, "EPS")),
-        "earnings_yield": pit_frame(market, symbols, calendar, valuation("PER", True)),
-        "book_yield": pit_frame(market, symbols, calendar, valuation("PBR", True)),
-        "dividend_yield": pit_frame(market, symbols, calendar, valuation("dividend_yield", False)),
-        "roe": pit_frame(market, symbols, calendar, roe),
+        return {"sue": frame(FUNDAMENTAL["sue_us"][1])}
+    tested = ["revenue_yoy", "revenue_yoy_3m", "revenue_high", "sue", "earnings_yield"]
+    return {name: frame(FUNDAMENTAL[name][1]) for name in tested} | {
+        "book_yield": frame(valuation("PBR", True)),
+        "dividend_yield": frame(valuation("dividend_yield", False)),
+        "roe": frame(roe),
     }
 
 
@@ -202,17 +153,11 @@ def month_ends(calendar):
 
 def eligible(p, market, universe):
     close, volume = p["close"], p["volume"]
+    if universe == "wide":
+        return wide_eligible(close, volume, POOL[market])
     history = close.notna().rolling(252).sum() >= 252
-    if universe == "core":
-        liquid = (close * volume).rolling(20).median() >= LIQUIDITY[market]
-    else:
-        value = (close * volume).rolling(60).median().where(history)
-        liquid = value.rank(axis=1, ascending=False) <= WIDE_TOP[market]
+    liquid = (close * volume).rolling(20).median() >= LIQUIDITY[market]
     return history & liquid & close.notna()
-
-
-def ranks(score, mask):
-    return score.where(mask).rank(axis=1, pct=True)
 
 
 def backtest(picks, close, buy_cost, sell_cost):
@@ -242,7 +187,9 @@ def backtest(picks, close, buy_cost, sell_cost):
     return equity.dropna()
 
 
-def top_picks(score, mask, ends, n=TOP_N, gate=None):
+def top_picks(score, mask, ends, n=-1, gate=None):
+    """n=-1 用 TOP_N，n=None 取全部合格股票。"""
+    n = TOP_N if n == -1 else n
     output = {}
     for day in ends:
         if gate is not None and not gate.get(day, True):
@@ -307,7 +254,8 @@ def model_scores(features, close, ends, mask, min_months=36):
 # ---------- 主程式 ----------
 
 
-def evaluate(market, universe="wide"):
+def prepare(market, universe="wide"):
+    """行情、每月合格名單與所有單一指標。"""
     p = load_prices(market, universe)
     calendar = p["close"].index
     mask = eligible(p, market, universe)
@@ -315,24 +263,37 @@ def evaluate(market, universe="wide"):
     keep = mask.loc[ends].any()  # 只保留曾經入選的股票，節省記憶體
     p = {k: (v.loc[:, keep] if k != "benchmark" else v) for k, v in p.items()}
     mask, close = mask.loc[:, keep], p["close"]
-    buy, sell = costs(market)
-    floor = p["benchmark"].first_valid_index()
+    found = fundamental(market, list(close.columns), calendar)
+    # 只有部分股票有資料的指標會偏向資料齊全的大型股（存活者偏差），不納入
+    covered = {k: v for k, v in found.items() if v.shape[1] >= COVERAGE * close.shape[1]}
+    print(market, "資料覆蓋不足，不測：", sorted(set(found) - set(covered)), flush=True)
+    singles = technical(p) | covered
+    singles["industry_mom"] = industry_momentum(singles["mom_6"], mask, universe_wide.industries(market))
+    average = p["benchmark"].rolling(200).mean()
+    return dict(
+        p=p,
+        close=close,
+        mask=mask,
+        ends=ends,
+        costs=costs(market),
+        floor=p["benchmark"].first_valid_index(),
+        trend=(p["benchmark"] > average) | average.isna(),
+        singles=singles,
+    )
 
-    singles = technical(p) | fundamental(market, list(close.columns), calendar)
-    combos = {"mom_12_1+sue": ["mom_12_1", "sue"]}
-    if market == "TW":
-        combos |= {"mom_12_1+revenue_yoy": ["mom_12_1", "revenue_yoy"], "mom_12_1+earnings_yield": ["mom_12_1", "earnings_yield"]}
-    scores = dict(singles)
-    for name, parts in combos.items():
-        scores[name] = sum(ranks(singles[x], mask) for x in parts) / len(parts)
+
+def evaluate(market, universe="wide"):
+    ctx = prepare(market, universe)
+    singles, mask, close, ends = ctx["singles"], ctx["mask"], ctx["close"], ctx["ends"]
+    buy, sell = ctx["costs"]
+    combos = {f"mom_12_1+{x}": ["mom_12_1", x] for x in COMBINED if x in singles}
+    scores = dict(singles) | {name: combine([singles[x] for x in parts], mask) for name, parts in combos.items()}
     scores["gbm_model"] = model_scores(singles, close, ends, mask)
 
     curves = {name: backtest(top_picks(s, mask, ends), close, buy, sell) for name, s in scores.items()}
-    curves["ETF"] = p["benchmark"].loc[floor:]
+    curves["ETF"] = ctx["p"]["benchmark"].loc[ctx["floor"]:]
     curves["EW_pool"] = backtest(top_picks(close, mask, ends, n=None), close, buy, sell)
-    average = p["benchmark"].rolling(200).mean()
-    trend = (p["benchmark"] > average) | average.isna()
-    return curves, scores, dict(p=p, mask=mask, ends=ends, costs=(buy, sell), floor=floor, trend=trend)
+    return curves, scores, ctx
 
 
 def table(market, curves, floor):
@@ -352,10 +313,13 @@ def table(market, curves, floor):
 
 
 def main():
+    global TOP_N
     parser = argparse.ArgumentParser()
     parser.add_argument("markets", nargs="*", default=["TW", "US"])
     parser.add_argument("--universe", choices=["wide", "core"], default="wide")
+    parser.add_argument("--top", type=int, default=TOP_N, help="每月持股檔數")
     args = parser.parse_args()
+    TOP_N = args.top
     folder = resolve_path("reports/factors")
     folder.mkdir(parents=True, exist_ok=True)
     for market in args.markets:
@@ -365,10 +329,11 @@ def main():
         buy, sell = ctx["costs"]
         for name in result.index[result.useful]:
             picks = top_picks(scores[name], ctx["mask"], ctx["ends"], gate=ctx["trend"])
-            curves[f"{name}+trend"] = backtest(picks, ctx["p"]["close"], buy, sell)
+            curves[f"{name}+trend"] = backtest(picks, ctx["close"], buy, sell)
         result = table(market, curves, ctx["floor"])
-        result.to_csv(folder / f"{market}_{args.universe}.csv")
-        pd.DataFrame(curves).to_parquet(folder / f"{market}_{args.universe}_equity.parquet")
+        name = f"{market}_{args.universe}" + ("" if args.top == 10 else f"_top{args.top}")
+        result.to_csv(folder / f"{name}.csv")
+        pd.DataFrame(curves).to_parquet(folder / f"{name}_equity.parquet")
         cols = [f"{p}_{k}" for p in PERIODS for k in ("cagr", "sharpe", "max_drawdown")]
         print(market)
         print(result[cols + ["useful"]].sort_values("OOS_cagr", ascending=False).round(3).to_string())

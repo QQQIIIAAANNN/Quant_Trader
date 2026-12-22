@@ -62,6 +62,23 @@ def build():
     return data
 
 
+def industries(market):
+    """目前的產業分類（下市股沒有分類）。快取在 data/cache/industry_{market}.csv。"""
+    path = resolve_path(f"data/cache/industry_{market}.csv")
+    if not path.exists():
+        if market == "TW":
+            info = finmind("TaiwanStockInfo")
+            suffix = {"twse": ".TW", "tpex": ".TWO"}
+            info = info[info.type.isin(suffix)]
+            table = pd.DataFrame({"symbol": info.stock_id + info.type.map(suffix), "industry": info.industry_category})
+        else:
+            info = finmind("USStockInfo")
+            symbols = info.stock_id.str.replace(".", "-", regex=False)
+            table = pd.DataFrame({"symbol": symbols, "industry": info.Subsector})
+        table.drop_duplicates("symbol").to_csv(path, index=False)
+    return pd.read_csv(path).set_index("symbol").industry
+
+
 def delisted_bars(symbol, until, cache):
     path = cache / f"finmind_{symbol}_{START}_{until}.parquet"
     if path.exists():
@@ -131,10 +148,6 @@ def download():
     print("下市台股", len(data["TW"]["delisted"]), "檔", flush=True)
 
 
-if __name__ == "__main__":
-    download()
-
-
 def bars_for(symbol):
     """只讀快取：Yahoo 有行情用 Yahoo，否則用 FinMind 下市日線；都沒有回傳空表。"""
     from quant_trader.data.market import clean_ohlcv
@@ -153,3 +166,33 @@ def bars_for(symbol):
 def symbols(market):
     data = load()[market]
     return data["listed"] + list(data.get("delisted", {}))
+
+
+def write_rank_pool(months=24, spare=2):
+    """月選股模擬盤的候選池：近 months 個月底曾排進成交值前 spare×POOL 名的股票及其產業別。
+
+    模擬盤每月只需下載這份名單，不必掃全市場；每年重建一次即可。
+    """
+    from quant_trader.strategy.ranking import POOL, eligible
+    from research.factors import load_prices, month_ends
+
+    data = {}
+    for market in ("TW", "US"):
+        p = load_prices(market, "wide")
+        mask = eligible(p["close"], p["volume"], spare * POOL[market])
+        recent = mask.loc[month_ends(p["close"].index)[-months:]].any()
+        groups = industries(market)
+        data[market] = {s: (None if pd.isna(groups.get(s)) else groups.get(s)) for s in sorted(recent[recent].index)}
+    data = dict(as_of=str(END), months=months, spare=spare) | data
+    path = CONFIG_DIR / "universe_rank.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True, width=120), encoding="utf-8")
+    return {m: len(data[m]) for m in ("TW", "US")}
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["build", "download", "pool"])
+    action = parser.parse_args().action
+    print({"build": build, "download": download, "pool": write_rank_pool}[action]())
