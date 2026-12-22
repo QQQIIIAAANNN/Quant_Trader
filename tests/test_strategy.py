@@ -76,11 +76,3 @@ def test_matched_setup_follows_configured_order():
     assert matched_setup(row, ["pullback", "breakout"]) is Setup.BREAKOUT
     assert matched_setup(row, ["pullback"]) is None
     assert matched_setup(row, ["pullback", "trend"]) is Setup.TREND
-
-
-def test_signal_exits_follow_configuration(risk):
-    recent = _recent([110, 111], [100, 100]).assign(kd_dead=[False, True], bearish_candle=[False, False])
-    assert exit_reason(_position(), recent, {**risk, "exit_signals": ["kd_dead"]}) is ExitReason.KD_DEAD
-    assert exit_reason(_position(), recent, {**risk, "exit_signals": ["bearish_candle"]}) is None
-    stopped = recent.assign(close=[110, 89])
-    assert exit_reason(_position(), stopped, {**risk, "exit_signals": ["kd_dead"]}) is ExitReason.INITIAL_STOP

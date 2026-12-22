@@ -117,7 +117,6 @@ th:first-child, td:first-child { text-align: left; }
 const REPORT = JSON.parse(document.getElementById("report-data").textContent);
 const EXIT_REASONS = {
   INITIAL_STOP: "初始停損", TRAILING_STOP: "移動停損", TREND_BREAK: "趨勢破壞", TIME_STOP: "時間停損",
-  KD_DEAD: "KD 高檔死叉", MACD_DEAD: "MACD 死叉", BB_MID_BREAK: "跌破布林中軌", BEARISH_CANDLE: "空方 K 線",
 };
 const SERIES = [
   { key: "strategy", name: "策略", color: "var(--series-1)" },

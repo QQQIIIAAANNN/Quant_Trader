@@ -31,10 +31,6 @@ class Setup(str, Enum):
     MACD = "MACD"
     PULLBACK = "PULLBACK"
     BREAKOUT = "BREAKOUT"
-    BB_BREAKOUT = "BB_BREAKOUT"
-    BB_PULLBACK = "BB_PULLBACK"
-    KD_CROSS = "KD_CROSS"
-    CANDLE = "CANDLE"
 
 
 class ExitReason(str, Enum):
@@ -42,10 +38,6 @@ class ExitReason(str, Enum):
     TRAILING_STOP = "TRAILING_STOP"
     TREND_BREAK = "TREND_BREAK"
     TIME_STOP = "TIME_STOP"
-    KD_DEAD = "KD_DEAD"
-    MACD_DEAD = "MACD_DEAD"
-    BB_MID_BREAK = "BB_MID_BREAK"
-    BEARISH_CANDLE = "BEARISH_CANDLE"
 
 
 class Side(str, Enum):
