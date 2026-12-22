@@ -1,5 +1,7 @@
 # 策略選拔 v2
 
+> 2026-12-22 起由[指標實測與月選股](indicators.md)取代：v2 的 M 在樣本外年化輸給 0050 與 SPY，模擬盤改為 v3。
+
 2026-12-21 重跑。v1 的紀錄移到 [legacy/docs/strategy_selection_v1.md](../legacy/docs/strategy_selection_v1.md)，選拔規則與期間都沒有改，只修正錯誤、補齊資料後照原規則重跑。
 
 ## 為什麼重跑
