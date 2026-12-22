@@ -46,8 +46,6 @@ def synthetic_raw(etf_profile) -> RawData:
     macro = {
         "vix": pd.Series(15.0, index=days),
         "usdtwd": pd.Series(30.0, index=days),
-        "us2y": pd.Series(2.0, index=days),
-        "fed_funds": pd.Series(2.0, index=days),
     }
     return RawData(bars=bars, macro=macro, flows={}, news_scores=None)
 

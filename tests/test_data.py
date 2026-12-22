@@ -1,6 +1,5 @@
 import pandas as pd
 
-from quant_trader.data.macro import parse_fred_csv
 from quant_trader.data.market import normalize_ohlcv, repair_invalid_prices, repair_split_gaps
 from conftest import make_ohlcv
 from quant_trader.data.store import cached
@@ -28,12 +27,6 @@ def test_normalize_ohlcv_drops_timezone_and_renames():
     frame = normalize_ohlcv(raw)
     assert list(frame.columns) == ["open", "high", "low", "close", "volume"]
     assert frame.index.tz is None and frame.index[0] == pd.Timestamp("2024-01-02")
-
-
-def test_parse_fred_csv_skips_missing():
-    text = "observation_date,DGS2\n2024-01-01,.\n2024-01-02,4.33\n"
-    series = parse_fred_csv(text, "DGS2")
-    assert series.to_dict() == {pd.Timestamp("2024-01-02"): 4.33}
 
 
 def test_repair_split_gaps_rescales_history_before_gap():

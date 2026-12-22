@@ -6,20 +6,18 @@ import pandas as pd
 from quant_trader.models import Market, Regime
 from quant_trader.signals.timing import align_next_day, align_same_day
 
-US_SOURCED = ("us_trend", "vix", "rates", "fx")
+US_SOURCED = ("us_trend", "vix", "fx")
 
 
 def component_scores(
     us_index: pd.Series, tw_index: pd.Series, macro: dict[str, pd.Series], params: dict
 ) -> dict[str, pd.Series]:
-    """五個條件各 -1/0/+1，保留各自原始日曆。資料不足時為 0。"""
-    rate_change = macro["us2y"].diff(params["us2y_window"])
+    """四個條件各 -1/0/+1，保留各自原始日曆。資料不足時為 0。不使用聯準會利率。"""
     fx_change_pct = macro["usdtwd"].pct_change(params["usdtwd_window"]) * 100
     return {
         "us_trend": _trend(us_index, params["ma_long"]),
         "tw_trend": _trend(tw_index, params["ma_long"]),
         "vix": _vote(macro["vix"] < params["vix_low"], macro["vix"] > params["vix_high"]),
-        "rates": _vote(rate_change < params["us2y_down"], rate_change > params["us2y_up"]),
         "fx": _vote(fx_change_pct < params["usdtwd_down_pct"], fx_change_pct > params["usdtwd_up_pct"]),
     }
 

@@ -104,26 +104,26 @@ def regime_params(etf_profile):
     return etf_profile[0]["regime"]
 
 
-def _components(regime_params, vix, us2y_change, fx_change_pct, trend_up=True):
+def _components(regime_params, vix, fx_change_pct, trend_up=True):
     days = pd.bdate_range("2020-01-01", periods=260)
     index_close = pd.Series(np.linspace(100, 200, 260) if trend_up else np.linspace(200, 100, 260), index=days)
-    us2y = pd.Series(np.r_[np.full(240, 2.0), np.full(20, 2.0 + us2y_change)], index=days)
     usdtwd = pd.Series(np.r_[np.full(240, 30.0), np.full(20, 30.0 * (1 + fx_change_pct / 100))], index=days)
-    macro = {"vix": pd.Series(vix, index=days), "us2y": us2y, "usdtwd": usdtwd}
+    macro = {"vix": pd.Series(vix, index=days), "usdtwd": usdtwd}
     return regime.component_scores(index_close, index_close, macro, regime_params), days
 
 
 @pytest.mark.parametrize(
-    ("vix", "rate", "fx", "trend_up", "expected"),
+    ("vix", "fx", "trend_up", "expected"),
     [
-        (15.0, -0.2, -2.0, True, 5),
-        (35.0, 0.3, 2.0, False, -5),
-        (25.0, 0.0, 0.0, True, 2),
-        (25.0, -0.1, -0.5, False, -2),  # 中性區間不計分
+        (15.0, -2.0, True, 4),
+        (35.0, 2.0, False, -4),
+        (25.0, 0.0, True, 2),
+        (25.0, -0.5, False, -2),  # 中性區間不計分
     ],
 )
-def test_regime_score(regime_params, vix, rate, fx, trend_up, expected):
-    components, days = _components(regime_params, vix, rate, fx, trend_up)
+def test_regime_score(regime_params, vix, fx, trend_up, expected):
+    components, days = _components(regime_params, vix, fx, trend_up)
+    assert "rates" not in components
     score = regime.regime_score(components, days, Market.US)
     assert score.iloc[-1] == expected
 

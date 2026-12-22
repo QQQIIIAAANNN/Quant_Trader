@@ -16,9 +16,6 @@ regime:
   ma_long: 200
   vix_low: 20
   vix_high: 30
-  us2y_window: 20
-  us2y_down: -0.15
-  us2y_up: 0.25
   usdtwd_window: 20
   usdtwd_down_pct: -1.0
   usdtwd_up_pct: 1.5

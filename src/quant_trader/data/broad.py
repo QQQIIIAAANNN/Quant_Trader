@@ -2,15 +2,11 @@
 import logging
 from copy import deepcopy
 from datetime import date
-from io import StringIO
 
 import pandas as pd
-import requests
 
 from quant_trader.config import market_of, resolve_path, tradable_tickers
-from quant_trader.data.macro import FRED_CSV_URL, parse_fred_csv
 from quant_trader.data.market import COLUMNS, fetch_many
-from quant_trader.data.store import cached
 from quant_trader.models import Market
 
 log = logging.getLogger(__name__)
@@ -65,22 +61,6 @@ def load_panels(directory, universe, end, scan_units=False):
     return bars
 
 
-def treasury_rates(first, end):
-    """美國財政部每日 2 年期殖利率。保留首年以前一年的資料供利率差暖身。"""
-    base = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv"
-    series = []
-    for year in range(first.year - 1, end.year + 1):
-        url = (f"{base}/{year}/all?type=daily_treasury_yield_curve"
-               f"&field_tdr_date_value={year}&page&_format=csv")
-        response = requests.get(url, timeout=45)
-        response.raise_for_status()
-        table = pd.read_csv(StringIO(response.text), usecols=["Date", "2 Yr"])
-        table.index = pd.to_datetime(table.Date, format="%m/%d/%Y").rename("date")
-        series.append(pd.to_numeric(table["2 Yr"], errors="coerce"))
-    rates = pd.concat(series, verify_integrity=True).sort_index().loc[:str(end)].dropna()
-    return rates.to_frame("DGS2")
-
-
 def load_snapshot(settings, universe, end):
     cfg = settings["data"]
     start = date.fromisoformat(cfg["history_start"])
@@ -97,21 +77,4 @@ def load_snapshot(settings, universe, end):
         if max(df.index[-1] for s, df in bars.items() if market_of(s) == m) != base[index].index[-1]:
             raise ValueError(f"{m.value} 批次行情與基準截止日不一致")
     bars.update({s: base[s].loc[first:] for s in tickers})
-    series = macro["fred"]["us2y"]
-
-    def rate():
-        try:
-            response = requests.get(FRED_CSV_URL, params={"id": series}, timeout=45)
-            response.raise_for_status()
-            frame = parse_fred_csv(response.text, series).loc[str(start):str(end)].to_frame()
-        except requests.RequestException:
-            if series != "DGS2":
-                raise
-            log.warning("FRED 無法連線，改用美國財政部 2 年期每日殖利率")
-            frame = treasury_rates(first, end)
-        if frame.empty or frame.index[-1] < pd.Timestamp(end) - pd.Timedelta(days=7):
-            raise ValueError("缺少近期 2 年期殖利率")
-        return frame
-
-    rates = cached(f"{series}_{start}_{end}", rate, directory)
-    return bars, dict(us2y=rates.iloc[:, 0], vix=base[macro["vix"]].close, usdtwd=base[macro["usdtwd"]].close)
+    return bars, dict(vix=base[macro["vix"]].close, usdtwd=base[macro["usdtwd"]].close)

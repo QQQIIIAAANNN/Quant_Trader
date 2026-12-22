@@ -7,9 +7,6 @@ market_index:
 macro:
   vix: "^VIX"
   usdtwd: "TWD=X"
-  fred:
-    fed_funds: DFF
-    us2y: DGS2
 
 chains:
   ai_server:

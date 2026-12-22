@@ -14,18 +14,3 @@ def test_universe_core():
     with pytest.raises(ValueError):
         validate(core)
 
-
-def test_fred_same_source_fallback_rejects_stale(monkeypatch, tmp_path):
-    from datetime import date
-    from quant_trader.backtest import core
-
-    def offline(*args, **kwargs):
-        raise core.requests.ConnectionError()
-
-    monkeypatch.setattr(core.requests, "get", offline)
-    path = tmp_path / "rates.csv"
-    path.write_text("observation_date,DGS2\n2026-12-16,4.71\n2026-12-17,4.81\n")
-    monkeypatch.setattr(core, "resolve_path", lambda name: path)
-    assert len(core.rates(date(2026, 12, 16), date(2026, 12, 20))) == 2
-    with pytest.raises(ValueError):
-        core.rates(date(2026, 12, 16), date(2026, 12, 24))
