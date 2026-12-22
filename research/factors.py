@@ -14,7 +14,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from quant_trader.backtest.core import END, PERIODS
+from quant_trader.backtest.periods import END, PERIODS
 from quant_trader.config import CONFIG_DIR, load_yaml, resolve_path
 from quant_trader.data.market import fetch_many
 from quant_trader.strategy.ranking import (

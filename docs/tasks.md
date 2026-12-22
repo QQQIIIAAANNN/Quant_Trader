@@ -49,6 +49,7 @@
 | 美股 | 上線 | 12-1 月動能＋產業 6 個月動能，月選 10 檔 |
 | 模擬盤 | v3 | `paper_rank`；v2（MACD 動能 M）年化輸給 ETF，停止 |
 | 價值、預測模型 | 不採用 | 補齊資料後年化輸給 ETF |
+| 舊架構 | 移到 `legacy/` | M／V／E 部位、組合層、`paper_core`、LLM 複核 |
 | LLM 萃取 | 待本機執行 | 只處理模型訓練截止日之後的公告 |
 
 ## 下一步
@@ -58,5 +59,4 @@
 | N1 | 在 Windows 每日執行 v3 模擬盤 | 設定 `FINMIND_TOKEN` |
 | N2 | 本機回補 SEC 8-K 並用本地 LLM 萃取截止日後的公告，評估能否改善月選股 | `config/llm.local.yaml` 填齊 |
 | N3 | 決定是否改用一半策略、一半 ETF 降低回撤 | 使用者決定 |
-| N4 | 舊架構（M／V／E 部位、組合層、`paper_core`）年化都輸 ETF，是否移到 `legacy/` | 使用者決定 |
-| N5 | 每年執行 `python -m research.universe_wide pool` 重建候選池 | 每年 12 月 |
+| N4 | 每年執行 `python -m research.universe_wide pool` 重建候選池 | 每年 12 月 |

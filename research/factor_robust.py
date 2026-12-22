@@ -7,7 +7,7 @@ import argparse
 
 import pandas as pd
 
-from quant_trader.backtest.core import PERIODS
+from quant_trader.backtest.periods import PERIODS
 from quant_trader.config import resolve_path
 from quant_trader.strategy.ranking import combine
 from research.factors import backtest, measure, prepare, top_picks

@@ -13,7 +13,7 @@ import pandas as pd
 import requests
 import yaml
 
-from quant_trader.backtest.core import END
+from quant_trader.backtest.periods import END
 from quant_trader.config import CONFIG_DIR, resolve_path
 from quant_trader.data.chips import FINMIND_URL, _auth_headers
 from quant_trader.data.market import COLUMNS, _fetch_cached
