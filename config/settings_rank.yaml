@@ -1,5 +1,5 @@
 # 月選股模擬盤 v3（2026-12-22）：每月最後一個交易日收盤選股，次一交易日收盤等權換股。
-# 指標依 docs/indicators.md 的事前規則選出；候選池見 config/universe_rank.yaml（每年重建）。
+# 指標依 docs/indicators.md 選出（樣本外參與過選拔，成績偏高）；候選池見 config/universe_rank.yaml（每年重建）。
 version: 3
 effective: '2026-12-22'
 top: 10
