@@ -125,6 +125,6 @@
 
 - 每月最後一個交易日收盤依 `config/settings_rank.yaml` 的指標選 10 檔，次一交易日收盤等權換股。
 - 候選池 `config/universe_rank.yaml`：近 24 個月曾排進成交值前 400（台股）／前 200（美股）的股票與產業別。每年執行一次 `python -m research.universe_wide pool` 重建。
-- 台股選股日會從 FinMind 重抓入選股票的月營收（需 `FINMIND_TOKEN`）；美股不需要基本面。
+- 台股選股日會從 FinMind 重抓入選股票的月營收（建議設定 `FINMIND_TOKEN`）；美股不需要基本面。
 - 帳戶在 `data/paper/rank/v3/{TW,US}.json`，同時記錄 0050／SPY 買進持有的對照淨值。第一天以最近一個月底的訊號建倉。
 - `--check` 用暫存帳戶試跑。

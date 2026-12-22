@@ -22,6 +22,7 @@ from quant_trader.strategy import ranking
 
 BENCHMARK = {"TW": "0050.TW", "US": "SPY"}
 LOOKBACK = timedelta(days=420)  # 12-1 月動能與一年行情門檻所需
+MAX_MISSING = 0.1  # 缺漏超過一成就停止，避免用殘缺資料選出另一種策略
 REFRESH = {"MonthRevenue", "FinancialStatements", "PER"}  # 台股選股日重抓的 FinMind 資料
 
 
@@ -63,21 +64,36 @@ def panel(bars, calendar, field):
 # ---------- 選股 ----------
 
 
+def update_fundamentals(symbols, kinds, force):
+    """重抓台股基本面；force 為假時只補沒有檔案的股票。失敗超過一成即停止。"""
+    failed = []
+    for symbol in symbols:
+        for kind in kinds:
+            if not force and (fundamentals.ROOT / "TW" / symbol / f"{kind}.parquet").exists():
+                continue
+            try:
+                fundamentals.refresh("TW", symbol, kind)
+            except (requests.RequestException, ValueError) as error:
+                failed.append(symbol)
+                if len(failed) > MAX_MISSING * len(symbols):
+                    raise ValueError(f"台股 {kind} 更新失敗超過一成，停止選股：{type(error).__name__}") from error
+    if failed:
+        print("基本面更新失敗", failed)
+
+
 def select(market, cfg, day, pool):
     """以 day 收盤及之前已知的資料選股，回傳等權持有的代號清單。"""
     calendar = sessions(market, day - LOOKBACK, day)
     bars = load_bars(list(pool), (day - LOOKBACK).date(), day.date() + timedelta(days=1))
     close, volume = panel(bars, calendar, "close"), panel(bars, calendar, "volume")
+    priced = close.loc[day].notna().sum()
+    if priced < (1 - MAX_MISSING) * len(pool):
+        raise ValueError(f"{market} {day.date()} 只取得 {priced}/{len(pool)} 檔股價，停止選股")
     mask = ranking.eligible(close, volume, ranking.POOL[market])
     names = cfg["indicators"][market]
-    if market == "TW" and cfg.get("refresh", True):
-        kinds = {ranking.FUNDAMENTAL[n][0] for n in names if n in ranking.FUNDAMENTAL} & REFRESH
-        for symbol in mask.loc[day][mask.loc[day]].index:
-            for kind in kinds:
-                try:
-                    fundamentals.refresh("TW", symbol, kind)
-                except (requests.RequestException, ValueError) as error:
-                    print(f"{symbol} {kind} 更新失敗，沿用已存資料：{error}")
+    kinds = {ranking.FUNDAMENTAL[n][0] for n in names if n in ranking.FUNDAMENTAL} & REFRESH
+    if market == "TW" and kinds:
+        update_fundamentals(list(mask.columns[mask.loc[day]]), kinds, cfg.get("refresh", True))
     zone, closing = SESSION_CLOSE[Market(market)]
     as_of = pd.Timestamp.combine(day.date(), closing).tz_localize(zone)
     industries = pd.Series(pool, dtype=object)
@@ -234,12 +250,19 @@ def main():
     args = parser.parse_args()
     cfg = load_yaml(CONFIG_DIR / "settings_rank.yaml")
     cfg["costs"] = load_yaml(CONFIG_DIR / "settings.yaml")["costs"]
-    cfg["refresh"] = not args.check  # 試跑不重抓基本面，沿用已存資料
+    cfg["refresh"] = not args.check  # 試跑只補缺少的基本面
     now = datetime.now(timezone.utc)
     with TemporaryDirectory() as temp:
         folder = Path(temp) if args.check else resolve_path(f"data/paper/rank/v{cfg['version']}")
+        failed = False
         for market in cfg["indicators"]:
-            run(market, cfg, now, folder / f"{market}.json")
+            try:
+                run(market, cfg, now, folder / f"{market}.json")
+            except (ValueError, requests.RequestException) as error:
+                failed = True
+                print(market, "未更新，下次執行會重試：", error)
+    if failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

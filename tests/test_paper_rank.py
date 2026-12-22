@@ -55,6 +55,26 @@ def test_rebase_keeps_value_after_dividend_adjustment():
     assert holding["shares"] * holding["mark"] == pytest.approx(1000)
 
 
+def test_missing_revenue_stops_selection(monkeypatch, tmp_path):
+    calls = []
+
+    def fail(market, symbol, kind):
+        calls.append(symbol)
+        raise ValueError("來源無資料")
+
+    monkeypatch.setattr(paper_rank.fundamentals, "ROOT", tmp_path)
+    monkeypatch.setattr(paper_rank.fundamentals, "refresh", fail)
+    with pytest.raises(ValueError, match="停止選股"):
+        paper_rank.update_fundamentals([str(n) for n in range(20)], {"MonthRevenue"}, force=False)
+    assert len(calls) == 3  # 超過一成立刻停止
+
+
+def test_missing_prices_stop_selection(monkeypatch):
+    monkeypatch.setattr(paper_rank, "load_bars", lambda symbols, start, end: {})
+    with pytest.raises(ValueError, match="檔股價"):
+        paper_rank.select("US", {"indicators": {"US": ["mom_12_1"]}}, pd.Timestamp("2026-11-30"), {"A": "x"})
+
+
 def test_combine_ignores_missing_indicator():
     day = pd.DatetimeIndex([pd.Timestamp("2026-11-30")])
     mask = pd.DataFrame(True, index=day, columns=list("ABC"))
