@@ -42,12 +42,16 @@ train:                   # 所有版本的預設，runs 可逐項覆寫
 runs:
   features: {arm: features, lr_head: 1.0e-3, steps: 250, epochs: 12, patience: 4}
   scratch: {arm: scratch, lr_backbone: 2.0e-4}
+  scratch_2: {arm: scratch, lr_backbone: 2.0e-4, seed: 2}
+  scratch_3: {arm: scratch, lr_backbone: 2.0e-4, seed: 3}
   frozen: {arm: frozen}
   tuned: {arm: tuned}
   alone: {arm: tuned, kline_only: true, lr_head: 1.0e-3, lr_backbone: 6.0e-5, epochs: 8}
   zeroshot: {arm: generative, epochs: 0}
   generative: {arm: generative, lr_backbone: 5.0e-5, epochs: 10}
   adapted: {arm: tuned, init: generative}
+  adapted_2: {arm: tuned, init: generative, seed: 2}
+  adapted_3: {arm: tuned, init: generative, seed: 3}
   adapted_alone: {arm: tuned, init: generative, kline_only: true, lr_head: 1.0e-3, lr_backbone: 6.0e-5, epochs: 8}
   generative_base: {arm: generative, model: Kronos-base, lr_backbone: 5.0e-5, batch: 128, steps: 250, epochs: 4}
   adapted_base: {arm: tuned, model: Kronos-base, init: generative_base, batch: 128}

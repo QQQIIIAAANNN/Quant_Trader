@@ -2,6 +2,7 @@
 
     python -m quant_trader.forecast.evaluate val features frozen tuned
     python -m quant_trader.forecast.evaluate val features zeroshot --step 10   # 抽樣版本較慢，減少日期
+    python -m quant_trader.forecast.evaluate val features adapted+adapted_2    # 以 + 連接的版本取平均
 
 K 線：分位數損失與中位數誤差相對「歷史波動基準」的改善、80% 區間涵蓋率。
 趨勢：上漲與相對強弱機率的 AUC、上漲機率的 Brier 改善、信心最高一成樣本的漲跌命中率，
@@ -111,16 +112,22 @@ def predictions(run, store, rows, name):
     return saved["quantiles"], saved["chance"]
 
 
+def blend(runs, store, rows, name):
+    """以 + 連接的版本，分位數與機率取平均。"""
+    parts = [predictions(run, store, rows, name) for run in runs.split("+")]
+    return tuple(np.mean(p, axis=0) for p in zip(*parts))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("split", choices=["val", "test"])
-    parser.add_argument("runs", nargs="+", choices=list(CFG["runs"]))
+    parser.add_argument("runs", nargs="+")
     parser.add_argument("--step", type=int, default=1, help="每幾個日期取一天")
     args = parser.parse_args()
     store, name = load_store("cuda" if torch.cuda.is_available() else "cpu"), f"{args.split}_{args.step}"
     base, prior = baseline(store, store.split("train"))
     rows = store.thin(store.split(args.split), args.step)
-    output = {run: predictions(run, store, rows, name) for run in args.runs}
+    output = {run: blend(run, store, rows, name) for run in args.runs}
     tables, gaps = [], []
     for m, market in enumerate(MARKETS):
         pick = store.market[rows] == m

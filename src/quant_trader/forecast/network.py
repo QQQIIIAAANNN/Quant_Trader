@@ -173,7 +173,8 @@ class Forecaster(nn.Module):
             quantiles, logits = self(window, stamp, x, market)
         return quantiles[:, -1].sort(dim=-1).values.cpu().numpy(), torch.sigmoid(logits[:, -1]).cpu().numpy()
 
-    def predict(self, store, rows, size=2048):
+    def predict(self, store, rows, size=512):
+        """size：每批視窗數；太大會塞滿顯示卡，Windows 改用主記憶體後極慢。"""
         parts = [self.infer(*store.batch(part)[0]) for part in np.array_split(rows, np.ceil(len(rows) / size))]
         return tuple(np.concatenate(p) for p in zip(*parts))
 

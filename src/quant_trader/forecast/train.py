@@ -95,7 +95,7 @@ def fit(run, store):
     parts = dict(model=model, average=average, optimizer=optimizer, scheduler=scheduler)
     resume = folder / "last.pt"
     if resume.exists():
-        state = torch.load(resume, map_location=store.device, weights_only=False)
+        state = torch.load(resume, map_location="cpu", weights_only=False)  # 留在主記憶體，不佔顯示卡
         if state["settings"] != s:
             raise ValueError(f"{run} 的設定已變更，請換版本名稱，或先移走 {folder}")
         for name, part in parts.items():
