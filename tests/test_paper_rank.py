@@ -75,6 +75,13 @@ def test_missing_prices_stop_selection(monkeypatch):
         paper_rank.select("US", {"indicators": {"US": ["mom_12_1"]}}, pd.Timestamp("2026-11-30"), {"A": "x"})
 
 
+def test_days_without_benchmark_price_wait():
+    days = pd.DatetimeIndex(["2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23"])
+    benchmark = pd.Series([90.0, np.nan, 87.7], index=days[[0, 2, 3]])
+    assert list(paper_rank.ready_days(days, benchmark)) == [days[0]]
+    assert not len(paper_rank.ready_days(days[1:], benchmark))
+
+
 def test_combine_ignores_missing_indicator():
     day = pd.DatetimeIndex([pd.Timestamp("2026-11-30")])
     mask = pd.DataFrame(True, index=day, columns=list("ABC"))

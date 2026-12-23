@@ -61,6 +61,11 @@ def panel(bars, calendar, field):
     return frame.reindex(calendar).ffill(limit=20)
 
 
+def ready_days(days, benchmark):
+    """從頭連續有基準收盤價的日子；行情來源常晚幾小時才補齊收盤價，缺價日留到下次處理。"""
+    return days[(benchmark.reindex(days) > 0).cummin().to_numpy()]
+
+
 # ---------- 選股 ----------
 
 
@@ -86,7 +91,7 @@ def select(market, cfg, day, pool):
     calendar = sessions(market, day - LOOKBACK, day)
     bars = load_bars(list(pool), (day - LOOKBACK).date(), day.date() + timedelta(days=1))
     close, volume = panel(bars, calendar, "close"), panel(bars, calendar, "volume")
-    priced = close.loc[day].notna().sum()
+    priced = sum(day in b.index and b["close"][day] > 0 for b in bars.values())
     if priced < (1 - MAX_MISSING) * len(pool):
         raise ValueError(f"{market} {day.date()} 只取得 {priced}/{len(pool)} 檔股價，停止選股")
     mask = ranking.eligible(close, volume, ranking.POOL[market])
@@ -220,6 +225,10 @@ def run(market, cfg, now, path):
     missing = [s for s in held if closes.get(s) is None or closes[s].empty]
     if missing:
         raise ValueError(f"{market} 缺少行情 {missing}")
+    waiting = days[0].date()
+    days = ready_days(days, closes[BENCHMARK[market]])
+    if not len(days):
+        raise ValueError(f"{BENCHMARK[market]} 尚無 {waiting} 收盤價")
 
     def choose(day):
         picks = select(market, cfg, day, pool)
