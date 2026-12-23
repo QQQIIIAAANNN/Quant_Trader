@@ -41,10 +41,8 @@ def upstream():
 def weights(name):
     folder = MODELS / name
     if not (folder / "model.safetensors").exists():
-        import truststore
         from huggingface_hub import snapshot_download
 
-        truststore.inject_into_ssl()  # 採用系統信任的憑證，防毒軟體檢查連線時仍可驗證
         snapshot_download(f"NeoQuasar/{name}", local_dir=folder)
     return folder
 
@@ -79,36 +77,36 @@ def pinball(quantiles, target):
     return torch.maximum(tau * gap, (tau - 1) * gap)
 
 
-def summary(quantiles, chance, y, trend, direction_weight):
-    """整批樣本的損失：價格分位數損失加上趨勢交叉熵。"""
-    price = pinball(torch.as_tensor(quantiles), torch.as_tensor(y).clamp(-OUTLIER, OUTLIER)).mean().item()
-    direction = binary_cross_entropy(torch.as_tensor(chance), torch.as_tensor(trend).float()).item()
-    return dict(val=price + direction_weight * direction, price=price, direction=direction)
+def objective(quantiles, chance, y, trend, direction_weight):
+    """整批樣本的損失：價格分位數損失加上趨勢交叉熵；還沒到期的目標不計。"""
+    y, trend = torch.as_tensor(y), torch.as_tensor(trend)
+    price = pinball(torch.as_tensor(quantiles), y.clamp(-OUTLIER, OUTLIER)).nanmean()
+    known = trend.isfinite()
+    direction = binary_cross_entropy(torch.as_tensor(chance)[known], trend[known])
+    return (price + direction_weight * direction).item()
 
 
 class Forecaster(nn.Module):
-    def __init__(self, arm, model, base, prior, center, scale, start=None, kline_only=False, dropout=0.0):
+    def __init__(self, arm, model, base, prior, center, scale, start=None, dropout=0.0, noise=0.0):
         """base：[市場, 目標, 分位數]；prior：[市場, 趨勢標籤] 訓練期比例；center、scale：特徵標準化。
 
         start：已訓練的 features 版；有提供時以它的預測取代 base 與 prior 作為起點。
-        kline_only：不使用數值特徵，只靠編碼器讀 K 線。
+        noise：訓練時加在標準化特徵上的雜訊，避免模型死記特徵的精確數值。
         """
         super().__init__()
-        self.arm, self.start = arm, start and start.requires_grad_(False)
-        self.kline_only = kline_only
+        self.arm, self.noise, self.start = arm, noise, start and start.requires_grad_(False)
         width = 0
         if arm != "features":
             self.tokenizer, self.backbone = pretrained(model)
             width = self.backbone.d_model
             if arm == "scratch":
                 self.backbone.apply(self.backbone._init_weights)
-            self.backbone.requires_grad_(arm != "frozen")
             self.norm = nn.LayerNorm(width)
         for name, value in dict(base=base, prior=prior, center=center, scale=scale).items():
             self.register_buffer(name, torch.as_tensor(value, dtype=torch.float32))
         self.shape = base.shape[1:]
         self.body = nn.Sequential(
-            nn.Linear(width + len(center) * (not kline_only) + len(base), HIDDEN), nn.GELU(), nn.Dropout(dropout),
+            nn.Linear(width + len(center) + len(base), HIDDEN), nn.GELU(), nn.Dropout(dropout),
             nn.Linear(HIDDEN, HIDDEN), nn.GELU(), nn.Dropout(dropout),
         )  # fmt: skip
         self.head = nn.Linear(HIDDEN, int(np.prod(self.shape)) + prior.shape[1])
@@ -116,12 +114,10 @@ class Forecaster(nn.Module):
         nn.init.zeros_(self.head.bias)
 
     def train(self, mode=True):
-        """固定不動的部分維持推論模式，不套用 dropout。"""
+        """作為起點的 features 版固定不動，維持推論模式。"""
         super().train(mode)
         if self.start:
             self.start.eval()
-        if self.arm == "frozen":
-            self.backbone.eval()
         return self
 
     def encode(self, window, stamp, span):
@@ -129,23 +125,26 @@ class Forecaster(nn.Module):
         with torch.no_grad():
             tokens = self.tokenizer.encode(normalize(window), half=True)
         net = self.backbone
-        hidden = net.token_drop(net.embedding(list(tokens)) + net.time_emb(stamp))
-        for layer in net.transformer:
-            hidden = layer(hidden)
-        return self.norm(net.norm(hidden)[:, -span:])
+        with mixed(window.device.type):
+            hidden = net.token_drop(net.embedding(list(tokens)) + net.time_emb(stamp))
+            for layer in net.transformer:
+                hidden = layer(hidden)
+            hidden = net.norm(hidden)[:, -span:]
+        return self.norm(hidden.float())
 
     def forward(self, window, stamp, x, market):
         """x：[視窗, span, 特徵]。回傳分位數 [視窗, span, 目標, 分位數] 與趨勢 logit [視窗, span, 標籤]。"""
-        span = x.shape[1]
-        side = [one_hot(market, len(self.base)).to(x.dtype)[:, None].expand(-1, span, -1)]
-        if not self.kline_only:
-            side.insert(0, ((x - self.center) / self.scale).clamp(-CLIP, CLIP))
+        span, raw = x.shape[1], x
+        x = ((x - self.center) / self.scale).clamp(-CLIP, CLIP)
+        if self.training:
+            x = x + self.noise * torch.randn_like(x)
+        parts = [x, one_hot(market, len(self.base)).to(x.dtype)[:, None].expand(-1, span, -1)]
         if self.arm != "features":
-            side.insert(0, self.encode(window, stamp, span))
-        out = self.head(self.body(torch.cat(side, dim=-1))).float()
+            parts.insert(0, self.encode(window, stamp, span))
+        out = self.head(self.body(torch.cat(parts, dim=-1)))
         size = self.shape[0] * self.shape[1]
         if self.start:
-            quantiles, logits = self.start(window, stamp, x, market)
+            quantiles, logits = self.start(window, stamp, raw, market)
         else:
             quantiles, logits = self.base[market][:, None], torch.logit(self.prior[market])[:, None]
         return quantiles + out[..., :size].unflatten(-1, self.shape), logits + out[..., size:]
@@ -159,27 +158,25 @@ class Forecaster(nn.Module):
 
     def loss(self, store, rows, allowed, settings):
         inputs, y, trend, mask = store.batch(rows, settings["span"], allowed)
-        with mixed(store.device):
-            quantiles, logits = self(*inputs)
+        quantiles, logits = self(*inputs)
         price = pinball(quantiles, y.clamp(-OUTLIER, OUTLIER)).mean((-1, -2))
-        direction = binary_cross_entropy_with_logits(logits, trend.float(), reduction="none").mean(-1)
+        direction = binary_cross_entropy_with_logits(logits, trend, reduction="none").mean(-1)
         return ((price + settings["direction_weight"] * direction) * mask).sum() / mask.sum()
 
     @torch.no_grad()
     def infer(self, window, stamp, x, market):
         """視窗最後一根的標準化分位數（已排序，避免交叉）與趨勢機率。"""
         self.eval()
-        with mixed(window.device.type):
-            quantiles, logits = self(window, stamp, x, market)
+        quantiles, logits = self(window, stamp, x, market)
         return quantiles[:, -1].sort(dim=-1).values.cpu().numpy(), torch.sigmoid(logits[:, -1]).cpu().numpy()
 
-    def predict(self, store, rows, size=512):
-        """size：每批視窗數；太大會塞滿顯示卡，Windows 改用主記憶體後極慢。"""
+    def predict(self, store, rows):
+        size = 8192 if self.arm == "features" else 512  # 編碼器每批太多會塞滿顯示卡，Windows 改用主記憶體後極慢
         parts = [self.infer(*store.batch(part)[0]) for part in np.array_split(rows, np.ceil(len(rows) / size))]
         return tuple(np.concatenate(p) for p in zip(*parts))
 
     def validate(self, store, rows, settings):
-        return summary(*self.predict(store, rows), store.y[rows], store.trend[rows], settings["direction_weight"])
+        return objective(*self.predict(store, rows), store.y[rows], store.trend[rows], settings["direction_weight"])
 
 
 class Store:
@@ -189,7 +186,7 @@ class Store:
         def join(key, dtype=None):
             return torch.as_tensor(np.concatenate([p[key] for p in panels]), dtype=dtype, device=device)
 
-        self.device = device
+        self.device, self.columns = device, panels[0]["columns"]
         shift = np.cumsum([0] + [len(p["bars"]) for p in panels[:-1]])
         rise = np.cumsum([0] + [p["segment"][-1] + 1 for p in panels[:-1]])
         self.pos = np.concatenate([p["pos"] + s for p, s in zip(panels, shift)])
@@ -202,16 +199,20 @@ class Store:
         row_at = np.full(len(self.segment), -1)
         row_at[self.pos] = np.arange(len(self.pos))
         self.on_device = dict(
-            bars=join("bars"), stamps=join("stamps", torch.long), y=join("y"), x=join("x"), trend=join("trend"),
+            bars=join("bars"), stamps=join("stamps", torch.long), x=join("x"),
+            y=join("y").nan_to_num(), trend=join("trend").nan_to_num(),
             row_at=torch.as_tensor(row_at, device=device), pos=torch.as_tensor(self.pos, device=device),
             market=torch.as_tensor(self.market, device=device), vol=join("vol"),
         )  # fmt: skip
 
-    def split(self, name, pool="core"):
-        """依預測起點取段，標籤也必須在該段內到期。"""
-        first, last = (np.datetime64(d) for d in CFG["split"][name])
-        chosen = (self.day >= first) & (self.end <= last)
+    def before(self, cut, pool="core"):
+        """訓練用：標籤在 cut 以前全部到期的樣本。"""
+        chosen = (self.day >= np.datetime64(CFG["train_from"])) & (self.end <= np.datetime64(cut))
         return np.flatnonzero(chosen & self.core if pool == "core" else chosen)
+
+    def between(self, first, last):
+        """檢查用：起點在 first～last 的主要股票樣本；沒有到期的目標是 NaN。"""
+        return np.flatnonzero((self.day >= np.datetime64(first)) & (self.day <= np.datetime64(last)) & self.core)
 
     def thin(self, rows, step):
         """每 step 個日期取一天。"""

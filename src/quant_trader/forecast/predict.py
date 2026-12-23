@@ -2,8 +2,8 @@
 
     python -m quant_trader.forecast.predict 2330.TW AAPL
 
-起點是最近一個已收盤的交易日。另一市場的隔夜走勢對下一根最有幫助：
-台股在美股收盤後、美股在台股收盤後執行，且都要在該市場開盤前。
+起點是最近一個已收盤的交易日，並納入其他市場到執行當下的隔夜走勢，因此越接近開盤越準。台北時間：
+台股在 08:20～09:00（美股已收盤、日韓已開盤），美股在 18:15 到開盤前（亞股已收盤、歐股已開盤）。
 """
 
 import argparse
@@ -12,63 +12,87 @@ import logging
 
 import numpy as np
 import pandas as pd
+import requests
 import torch
 import yfinance as yf
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.data.market import clean_ohlcv, normalize_ohlcv
+from quant_trader.data.reports import fetch_reports, next_report
+from quant_trader.forecast.features import clean, features, market_state
 from quant_trader.forecast.network import TAUS
-from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, TARGETS, clean, features, market_state, stamps
-from quant_trader.forecast.train import restore
+from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, TARGETS, stamps
+from quant_trader.forecast.train import LIVE, restore
 
-HISTORY = "2y"
 MARKETS = list(CFG["markets"])
 FIELD_NAMES = dict(open="開盤", high="最高", low="最低", close="收盤")
 PRICES = ["Open", "High", "Low", "Close"]
 DAILY = dict(Open="first", High="max", Low="min", Close="last", Volume="sum")
 QUOTE = dict(High="regularMarketDayHigh", Low="regularMarketDayLow", Close="regularMarketPrice", Volume="regularMarketVolume")
+REPORT_DAYS = 1100  # 特徵需要的財報紀錄長度（日曆天）
 
 
 def recent(symbol):
-    """最近兩年的還原日 K，最後一列是最近一個已收盤的交易日。
+    """最近五年的還原日 K，最後一列是最近一個已收盤的交易日；盤中時另有只含開盤價的當日。
 
     Yahoo 的日 K 會缺幾天，以小時線補上；最後一天若缺，高低收量改用收盤後的報價。
     """
     ticker = yf.Ticker(symbol)
-    daily = ticker.history(period=HISTORY, auto_adjust=False).dropna()
+    daily = ticker.history(period="5y", auto_adjust=False).dropna()
     if daily.empty:
         raise ValueError(f"查無行情：{symbol}")
-    hours = ticker.history(period=HISTORY, interval="1h", auto_adjust=False)
+    hours = ticker.history(period="2y", interval="1h", auto_adjust=False)
     frame = daily.combine_first(hours.groupby(hours.index.normalize()).agg(DAILY))
     quote = ticker.history_metadata
     last, session = quote["regularMarketTime"].normalize(), quote["currentTradingPeriod"]["regular"]
     if last not in daily.index:
-        frame.loc[last, list(QUOTE)] = [quote[key] for key in QUOTE.values()]
-    if session["start"] <= pd.Timestamp.now(tz="UTC") < session["end"]:
-        frame = frame[frame.index < session["start"].normalize()]  # 當日 K 線還沒收完
+        frame.loc[last, list(QUOTE)] = [quote.get(key, np.nan) for key in QUOTE.values()]  # 部分指數沒有成交量
     adjust = (frame["Adj Close"] / frame.Close).ffill()
     frame[PRICES] = frame[PRICES].mul(adjust, axis=0)
-    return clean_ohlcv(normalize_ohlcv(frame))
+    bars = clean_ohlcv(normalize_ohlcv(frame))
+    if session["start"] <= pd.Timestamp.now(tz="UTC") < session["end"]:
+        bars.loc[session["start"].tz_localize(None).normalize() :, ["high", "low", "close", "volume"]] = np.nan
+    return bars
+
+
+def next_session(market, last):
+    """要預測的下一個交易日：最後收盤日之後的平日；長假後以今天為準。"""
+    today = pd.Timestamp.now(tz=CFG["markets"][market]["zone"]).tz_localize(None).normalize()
+    return max(last + pd.offsets.BDay(), today)
+
+
+def waiting(market, day, following, load):
+    """還沒收盤或開盤、這次沒有納入的來源。"""
+    settings = CFG["markets"][market]
+    before = day - pd.Timedelta(days=settings["close_lag"])
+    late = [name for name in settings["closes"] if load(name).close.dropna().index[-1] <= before]
+    return late + [name for name in settings["opens"] if following not in load(name).open.dropna().index]
+
+
+def report_times(symbol, day):
+    """美股近三年與下一次的財報時間；來源暫時連不上時當作沒有紀錄，照樣可以預測。"""
+    try:
+        return fetch_reports(symbol, day - pd.Timedelta(days=REPORT_DAYS)) + next_report(symbol)
+    except requests.RequestException as error:
+        print(f"{symbol} 的財報時間暫時抓不到：{error}")
+        return []
 
 
 def inputs(symbol, load):
-    """最近一個收盤日的模型輸入、收盤價與日波動；計算方式和訓練樣本相同。"""
+    """最近一個收盤日的模型輸入，與換算價格需要的資訊；計算方式和訓練樣本相同。"""
     market = "TW" if symbol.endswith((".TW", ".TWO")) else "US"
-    state = market_state(market, load)
+    following = next_session(market, load(CFG["markets"][market]["calendar"]).close.dropna().index[-1])
+    state = market_state(market, load, following)
     frame = clean(load(symbol))
     frame = frame[frame.index <= state.index[-1]]
-    x, window = features(frame, state).iloc[-1], frame.iloc[-CONTEXT:]
+    day = frame.index[-1]
+    reports = report_times(symbol, day) if market == "US" else []
+    x, window = features(frame, state, market, reports).iloc[-1], frame.iloc[-CONTEXT:]
     if len(window) < CONTEXT or window.segment.nunique() > 1 or x.isna().any():
         raise ValueError(f"{symbol} 近期連續行情不足 {CONTEXT} 日，無法預測")
     arrays = (window[FIELDS].to_numpy(np.float32), stamps(window.index), x.to_numpy(np.float32)[None], MARKETS.index(market))
-    return arrays, dict(symbol=symbol, market=market, day=window.index[-1], close=window.close.iloc[-1], vol=np.exp(x.vol20))
-
-
-def overnight(info, load):
-    """起點之後，另一市場最近一次收盤的日期；還沒有新的收盤時為 None。"""
-    settings = CFG["markets"][info["market"]]
-    last = load(settings["leads"][0]).index[-1]
-    return last if last > info["day"] - pd.Timedelta(days=settings["lead_lag"]) else None
+    late = waiting(market, day, following, load)
+    return arrays, dict(symbol=symbol, day=day, close=window.close.iloc[-1], vol=np.exp(x.vol20), waiting=late)
 
 
 def bars_table(info, quantiles):
@@ -98,11 +122,11 @@ def main():
     load, device = functools.cache(recent), "cuda" if torch.cuda.is_available() else "cpu"
     arrays, infos = zip(*(inputs(symbol, load) for symbol in args.symbols))
     window, stamp, x, market = (torch.as_tensor(np.stack(part), device=device) for part in zip(*arrays))
-    quantiles, chance = restore(args.run).to(device).infer(window, stamp.long(), x, market)
+    quantiles, chance = restore(args.run, LIVE).to(device).infer(window, stamp.long(), x, market)
     for info, q, up in zip(infos, quantiles, chance):
-        lead = overnight(info, load)
         print(f"\n{info['symbol']}　{info['day']:%Y-%m-%d} 收盤 {info['close']:,.2f}")
-        print(f"已納入另一市場 {lead:%m-%d} 收盤" if lead else "另一市場還沒有新的收盤，等它收盤後再預測較準")
+        if info["waiting"]:
+            print(f"這次沒有納入：{'、'.join(info['waiting'])}；除非休市，等它們更新後再預測較準")
         print(bars_table(info, q).to_string())
         print(trend_table(up).to_string())
 

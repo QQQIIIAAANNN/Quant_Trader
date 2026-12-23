@@ -1,0 +1,97 @@
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("torch")
+
+from helpers import bars  # noqa: E402
+from quant_trader.config import FORECAST as CFG  # noqa: E402
+from quant_trader.forecast import panel, predict  # noqa: E402
+from quant_trader.forecast.features import clean, features, market_state  # noqa: E402
+
+REPORTS = ["2010-07-20T21:00:00Z", "2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z", "2011-07-18T21:00:00Z"]
+
+
+def test_live_inputs_equal_the_training_sample(monkeypatch):
+    settings, today = CFG["markets"]["US"], 400
+    names = ["AAPL", settings["calendar"], *settings["closes"], *settings["opens"]]
+    full = {name: bars(seed) for seed, name in enumerate(names)}
+    following = full["AAPL"].index[today + 1]
+
+    def known(name):
+        """今天收盤後、下次開盤前看得到的行情：亞股多一天，歐股多一個開盤價。"""
+        frame = full[name].iloc[: today + 1 + (name in settings["closes"] + settings["opens"])].copy()
+        if name in settings["opens"]:
+            frame.loc[following, ["high", "low", "close", "volume"]] = np.nan
+        return frame
+
+    monkeypatch.setattr(predict, "next_session", lambda market, last: following)
+    monkeypatch.setattr(predict, "fetch_reports", lambda symbol, since: REPORTS[:3])
+    monkeypatch.setattr(predict, "next_report", lambda symbol: REPORTS[3:])
+    (window, stamp, x, market), info = predict.inputs("AAPL", known)
+
+    frame = clean(full["AAPL"])
+    whole = features(frame, market_state("US", full.get), "US", REPORTS)
+    rows, *_ = panel.samples(frame, whole)
+    assert today in rows and info["day"] == frame.index[today] and predict.MARKETS[market] == "US"
+    assert info["waiting"] == []
+    np.testing.assert_allclose(x[0], whole.iloc[today], rtol=1e-5, atol=1e-6)
+    np.testing.assert_array_equal(window, frame[panel.FIELDS].iloc[today + 1 - panel.CONTEXT : today + 1].to_numpy(np.float32))
+    np.testing.assert_array_equal(stamp, panel.stamps(frame.index[today + 1 - panel.CONTEXT : today + 1]))
+
+
+def test_sources_that_have_not_moved_yet_are_listed():
+    settings, day, following = CFG["markets"]["TW"], pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
+    finished = pd.DataFrame(dict(open=1.0, close=1.0), index=pd.DatetimeIndex(["2024-01-04", "2024-01-05"]))
+    opened = pd.concat([finished, pd.DataFrame(dict(open=1.0), index=[following])])
+    load = {n: finished for n in settings["closes"]} | {n: opened for n in settings["opens"]}
+    assert predict.waiting("TW", day, following, load.get) == []
+    load |= {"SPY": finished.iloc[:1], "^N225": finished}
+    assert predict.waiting("TW", day, following, load.get) == ["SPY", "^N225"]
+
+
+def yahoo(monkeypatch, start, end, daily, hourly, **volume):
+    """假的 Yahoo；報價是 end 時的收盤 10，當日高低為 11 與 9。"""
+    quote = dict(regularMarketTime=end, regularMarketDayHigh=11.0, regularMarketDayLow=9.0, regularMarketPrice=10.0)
+    quote |= volume | dict(currentTradingPeriod=dict(regular=dict(start=start, end=end)))
+    ticker = SimpleNamespace(history=lambda interval="1d", **_: daily if interval == "1d" else hourly, history_metadata=quote)
+    monkeypatch.setattr(predict.yf, "Ticker", lambda _: ticker)
+
+
+def quotes(index, value=8.0):
+    return pd.DataFrame(value, index=index, columns=["Open", "High", "Low", "Close", "Adj Close", "Volume"])
+
+
+def test_unfinished_session_keeps_only_its_open(monkeypatch):
+    now = pd.Timestamp.now(tz="America/New_York")
+    start = now - pd.Timedelta(hours=1)
+    days = pd.DatetimeIndex([start.normalize() - pd.Timedelta(days=1), start.normalize()])
+    yahoo(monkeypatch, start, now + pd.Timedelta(hours=1), quotes(days), quotes(days))
+    frame = predict.recent("AAPL")
+    assert frame.open.tolist() == [8, 8] and frame.close.isna().tolist() == [False, True]
+
+
+def test_missing_days_are_filled_from_hours_and_the_closing_quote(monkeypatch):
+    start, end = (pd.Timestamp(f"2024-01-05 {t}", tz="America/New_York") for t in ("09:30", "16:00"))
+    daily = quotes(pd.date_range(end=start.normalize(), periods=4))
+    daily["Adj Close"] = 4.0  # 之後配過息，還原價是原價的一半
+    daily.iloc[[1, 3]] = np.nan
+    hourly = quotes(pd.date_range(start - pd.Timedelta(days=3), end, freq="1h"), 9.5)
+    yahoo(monkeypatch, start, end, daily, hourly, regularMarketVolume=500)
+    frame = predict.recent("AAPL")
+    assert frame.index.tolist() == pd.date_range("2024-01-02", periods=4).tolist()
+    assert frame.close.tolist() == [4.0, 4.75, 4.0, 5.0]
+    assert frame.iloc[-1].tolist() == [4.75, 5.5, 4.5, 5.0, 500.0]
+
+    yahoo(monkeypatch, start, end, daily, hourly)  # 部分指數的報價沒有成交量
+    assert predict.recent("^BSESN").close.iloc[-1] == 5.0
+
+
+def test_prediction_continues_without_the_report_source(monkeypatch):
+    def refuse(*_):
+        raise predict.requests.ConnectionError
+
+    monkeypatch.setattr(predict, "fetch_reports", refuse)
+    assert predict.report_times("AAPL", pd.Timestamp("2024-01-05")) == []

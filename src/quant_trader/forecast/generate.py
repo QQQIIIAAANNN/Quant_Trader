@@ -126,7 +126,7 @@ class Generator(nn.Module):
                 hidden = memory.read(first[:, :-1], second[:, :-1], stamp[:, :-1])
                 a, b = self.backbone.head(hidden), memory.second_logits(hidden, first[:, 1:])
             total += (self._entropy(a, first) + self._entropy(b, second)).item() * len(part)
-        return dict(val=total / len(rows))
+        return total / len(rows)
 
     @torch.no_grad()
     def sample(self, window, stamp, paths=PATHS):

@@ -1,0 +1,173 @@
+"""每檔股票每天的數值輸入；只用當日收盤後、下次開盤前已知的資訊。
+
+價格與量：波動、動能、跳空、K 線形狀、扣除大盤後的漲跌、距離漲跌停的空間。
+隔夜：其他市場在這段空檔的走勢，依個股過去的反應換算成預期的跳空與漲跌。
+財報：美股的公布日；台股填 0。
+"""
+
+import numpy as np
+import pandas as pd
+
+from quant_trader.config import FORECAST as CFG
+from quant_trader.data.market import PRICE_COLUMNS
+from quant_trader.data.universe import bars_for
+
+MIN_VOL = 0.005
+MAX_GAP_DAYS = 30
+MAX_JUMP = 0.5  # 單日對數變動超過此值視為資料斷點
+CLIP = 8.0  # 隔夜走勢與個股反應以波動為單位，截斷在此範圍
+MEMORY = 250  # 估計個股反應時，過去資料權重的半衰期（交易日）
+PENALTY = 1.0
+MIN_HISTORY = 40
+WEEK = 5
+QUARTER = (40, 30)  # 例行財報：距上一次至少 40 個交易日，且之後 30 個交易日內沒有另一次
+STATE = ["days_to_next", "index_return"]
+
+
+def clean(bars):
+    """去除停牌與異常列；長期停牌或價格斷點之後另起一段，樣本不得跨段。"""
+    good = (bars[PRICE_COLUMNS] > 0).all(axis=1) & (bars.volume > 0)
+    good &= (bars.high >= bars[["open", "close"]].max(axis=1)) & (bars.low <= bars[["open", "close"]].min(axis=1))
+    frame = bars.loc[good, [*PRICE_COLUMNS, "volume"]].astype(float)
+    frame["amount"] = frame.volume * frame[PRICE_COLUMNS].mean(axis=1)
+    jump = np.log(frame.close).diff().abs() > MAX_JUMP
+    gap = frame.index.to_series().diff().dt.days > MAX_GAP_DAYS
+    frame["segment"] = (jump | gap).cumsum()
+    return frame
+
+
+def session_move(days, following, close, lag):
+    """其他市場在本市場 days 收盤後、following 開盤前走完的報酬；lag=1 代表它同日期的收盤落在本市場隔天。"""
+    logc, shift = np.log(close), pd.Timedelta(days=lag)
+    return logc.asof(following - shift).to_numpy() - logc.asof(days - shift).to_numpy()
+
+
+def opening_move(days, following, bars):
+    """比本市場早開盤的來源，從 days 收盤到 following 開盤的報酬；當天沒有開盤價時只算到前一個收盤。"""
+    logc = np.log(bars.close)
+    opened = np.log(bars.open).reindex(following).to_numpy()
+    previous = logc.asof(following - pd.Timedelta(days=1)).to_numpy()
+    return np.where(np.isnan(opened), previous, opened) - logc.asof(days).to_numpy()
+
+
+def market_state(market, load=bars_for, following=None):
+    """到下個交易日的天數、大盤當日漲跌，與各來源的隔夜走勢（除以近 120 日標準差）。
+
+    load：依代號讀取日 K；following：下一個交易日，省略時取最後一天之後的平日。
+    """
+    settings = CFG["markets"][market]
+    close = load(settings["calendar"]).close.dropna()
+    days = close.index
+    following = pd.DatetimeIndex([*days[1:], following or days[-1] + pd.offsets.BDay()])
+    own = np.log(close).diff()
+    moves = {"own": own}
+    moves |= {n: session_move(days, following, load(n).close, settings["close_lag"]) for n in settings["closes"]}
+    moves |= {n: opening_move(days, following, load(n)) for n in settings["opens"]}
+    moves = pd.DataFrame(moves, index=days)
+    moves = (moves / moves.shift().rolling(120, min_periods=60).std()).clip(-CLIP, CLIP).fillna(0)
+    return pd.DataFrame(dict(days_to_next=(following - days).days, index_return=own), index=days).join(moves)
+
+
+def reaction(moves, realized):
+    """依過去的反應估計這次隔夜走勢的影響：逐日更新的嶺迴歸，第 t 日只用 t 日以前已實現的結果。"""
+    known = np.isfinite(realized)
+    z, y, k = np.where(known[:, None], moves, 0.0), np.where(known, realized, 0.0), moves.shape[1]
+    products = (z[:, :, None] * z[:, None, :]).reshape(len(z), -1)
+    today = np.concatenate([products, z * y[:, None], known[:, None]], axis=1)
+    past, decay = np.zeros_like(today), 0.5 ** (1 / MEMORY)
+    for t in range(1, len(z)):
+        past[t] = decay * past[t - 1] + today[t - 1]
+    count = past[:, -1:]
+    mean = past[:, :-1] / np.maximum(count, 1)
+    gram = mean[:, : k * k].reshape(-1, k, k) + PENALTY * np.eye(k)
+    weight = np.linalg.solve(gram, mean[:, k * k :, None])[..., 0]
+    return np.where(count[:, 0] < MIN_HISTORY, 0.0, (moves * weight).sum(axis=1))
+
+
+def price_features(frame, state):
+    logc, logo = np.log(frame.close), np.log(frame.open)
+    ret, gap, body = logc.diff(), logo - logc.shift(), logc - logo
+    spread, index = np.log(frame.high / frame.low), state.index_return
+    vol = {n: ret.rolling(n).std().clip(lower=MIN_VOL) for n in (5, 20, 60)}
+    unit = vol[20]
+    out = {f"vol{n}": np.log(v) for n, v in vol.items()}
+    out |= {f"mom{n}": (logc - logc.shift(n)) / (unit * n**0.5) for n in (1, 5, 20, 60, 120)}
+    out |= {f"range{n}": spread.rolling(n).mean() / unit for n in (1, 5, 20)}
+    out |= {f"gap{n}": gap.abs().rolling(n).mean() / unit for n in (5, 60)}
+    low, high = frame.low.rolling(120).min(), frame.high.rolling(120).max()
+    out["position"] = (frame.close - low) / (high - low)
+
+    edges, width = frame[["open", "close"]], (frame.high - frame.low).where(lambda w: w > 0)
+    out["close_place"] = ((2 * frame.close - frame.high - frame.low) / width).fillna(0)
+    out["upper"] = np.log(frame.high / edges.max(axis=1)) / unit
+    out["lower"] = np.log(edges.min(axis=1) / frame.low) / unit
+    out["gap"], out["body"], out["body_before"] = gap / unit, body / unit, (body / unit).shift()
+
+    beta = ret.rolling(120).cov(index) / index.rolling(120).var()
+    rest = ret - beta * index
+    out["beta"], out["market_corr"] = beta, ret.rolling(120).corr(index)
+    out |= {f"rest{n}": rest.rolling(n).sum() / (unit * n**0.5) for n in (1, 5)}
+
+    moves = state.drop(columns=STATE).fillna(0).to_numpy()
+    same = frame.segment == frame.segment.shift(-1)
+    for name, move in dict(expected_gap=gap, expected_day=ret).items():
+        realized = (move.shift(-1) / unit).where(same).clip(-CLIP, CLIP)
+        out[name] = reaction(moves, realized.to_numpy())
+    return pd.DataFrame(out, index=frame.index)
+
+
+def limit_features(frame, market, unit):
+    """台股漲跌停：距離上限的空間、當日鎖住漲停（1）或跌停（−1）、近 20 日觸及的比例。"""
+    names = ["limit_room", "limit_locked", "limit_share"]
+    if market != "TW":
+        return pd.DataFrame(0.0, index=frame.index, columns=names)
+    cap = pd.Series(np.where(frame.index >= "2015-06-01", 0.10, 0.07), index=frame.index)
+    change = frame.close.pct_change()
+    touched = change.abs() > 0.97 * cap
+    at_edge = np.isclose(frame.close, frame.high.where(change > 0, frame.low), rtol=1e-4)
+    return pd.DataFrame(
+        dict(zip(names, [np.log(cap / unit), (touched & at_edge) * np.sign(change), touched.rolling(20).mean()]))
+    )
+
+
+def reaction_days(accepted, days):
+    """每次財報影響到的第一個交易日在 days 的位置；紐約下午四點後公布算下一個交易日。"""
+    if not len(accepted):
+        return np.array([], dtype=int)
+    local = pd.DatetimeIndex(pd.to_datetime(accepted, utc=True, format="ISO8601")).tz_convert("America/New_York").tz_localize(None)
+    at = days.searchsorted(local.normalize() + pd.to_timedelta((local.hour >= 16).astype(int), unit="D"))
+    return np.unique(at[at < len(days)])
+
+
+def routine(events):
+    """例行公布的財報；臨時預告不是事先排定的，不算。"""
+    before, after = np.diff(events, prepend=-(10**6)), np.diff(events, append=10**6)
+    return events[(before >= QUARTER[0]) & (after >= QUARTER[1])]
+
+
+def report_features(accepted, frame, unit):
+    """財報日：下一個交易日或一週內是否公布、過去公布日的平均幅度、是否剛公布。"""
+    ahead = pd.bdate_range(frame.index[-1] + pd.offsets.BDay(), periods=WEEK)
+    events, today = reaction_days(accepted, frame.index.append(ahead)), np.arange(len(frame))
+    planned = routine(events)
+    until = np.append(planned, 10**6)[np.searchsorted(planned, today, side="right")] - today
+    since = today - np.append(-(10**6), events)[np.searchsorted(events, today, side="right")]
+    move, past = (np.log(frame.close).diff() / unit).abs().to_numpy(), planned[planned < len(frame)]
+    size = pd.Series(move[past], index=past).rolling(8, min_periods=2).mean().reindex(today).ffill()
+    size = np.log(size.fillna(2.0).clip(0.3, 15)).to_numpy()
+    soon, week = until == 1, (until > 1) & (until <= WEEK)
+    return pd.DataFrame(
+        dict(
+            report_next=soon, report_next_size=soon * size, report_week=week, report_week_size=week * size,
+            report_today=since == 0, report_recent=(since > 0) & (since <= WEEK),
+        ), index=frame.index, dtype=float,
+    )  # fmt: skip
+
+
+def features(frame, state, market, reports):
+    """所有數值輸入；兩個市場的欄位相同。reports：財報受理時間，台股為空。"""
+    state = state.reindex(frame.index)
+    price = price_features(frame, state)
+    unit = np.exp(price.vol20)
+    parts = [state[["days_to_next"]], price, limit_features(frame, market, unit), report_features(reports, frame, unit)]
+    return pd.concat(parts, axis=1)

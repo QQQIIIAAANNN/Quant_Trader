@@ -12,4 +12,5 @@
   - 研究：`research/` 其餘全部；其中 `kronos`、`indexed`、`joint`、`trend` 是先前的 Kronos 實驗，結論留在 `docs/kronos_history.md`。
   - 排程與設定：`scripts/{daily,events,monitor_news}.bat`、`config/` 其餘全部。
   - 文件：策略、回測、模擬盤、事件與舊任務清單。
+- 2026-12-24 `src/data/flows.py`：三大法人買賣超，2023 年之後對預測幾乎沒有幫助，不再當輸入。
 - 模擬盤帳戶 `data/paper/` 原地保留（不在 git）。

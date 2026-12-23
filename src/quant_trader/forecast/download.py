@@ -1,0 +1,63 @@
+"""下載訓練資料：行情與美股財報日。可中斷，重跑會接續。
+
+    python -m quant_trader.forecast.download
+"""
+
+import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+
+from quant_trader.config import FORECAST as CFG
+from quant_trader.config import load_yaml
+from quant_trader.data.market import fetch_cached
+from quant_trader.data.reports import update_reports
+from quant_trader.data.universe import CACHE, END, PATH, START, bars_for, fetch_delisted, patient, symbols
+from quant_trader.forecast.features import clean
+from quant_trader.forecast.panel import liquidity_rank, trading_value
+
+WORKERS = 6
+
+
+def each(job, items):
+    """平行處理每一項並回報進度，依序回傳結果。"""
+    results = []
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for result in pool.map(job, items):
+            results.append(result)
+            if len(results) % 200 == 0:
+                print(f"  {len(results)}/{len(items)}", time.strftime("%H:%M"), flush=True)
+    return results
+
+
+def prices():
+    """大盤、隔夜來源與全部股票的日 K；Yahoo 已無行情的台股（多為下市或合併）改用 FinMind。"""
+    data = load_yaml(PATH)
+    sources = dict.fromkeys(n for m in CFG["markets"].values() for n in (m["calendar"], *m["closes"], *m["opens"]))
+    names = [*sources, *data["TW"]["listed"], *data["US"]["listed"]]
+    empty = each(lambda name: patient(fetch_cached, name, START, END, CACHE).empty, names)
+    gone = {n for n, nothing in zip(names, empty) if nothing}
+    until = data["TW"]["delisted"] | {s: str(END) for s in data["TW"]["listed"] if s in gone}
+    for symbol, day in until.items():
+        patient(fetch_delisted, symbol, min(date.fromisoformat(day), END))
+    print("行情", len(names), "檔；Yahoo 無資料", len(gone), "檔，FinMind 補", len(until), "檔", flush=True)
+
+
+def leaders(market):
+    """曾是主要股票的代號。"""
+    settings = CFG["markets"][market]
+    values = {s: trading_value(clean(bars_for(s))) for s in symbols(market)}
+    inside = liquidity_rank(values, bars_for(settings["calendar"]).index) <= settings["top"]
+    return list(inside.columns[inside.any()])
+
+
+def main():
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+    prices()
+    companies = leaders("US")
+    print("財報日", len(companies), "檔", flush=True)
+    each(update_reports, companies)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,15 +1,13 @@
-"""股票池與行情快照：台股全部上市櫃普通股（含 2004 年後下市）、美股市值 10 億美元以上普通股。
+"""股票池：台股全部上市櫃普通股（含 2004 年後下市）、美股市值 10 億美元以上普通股。
 
-    python -m quant_trader.data.universe download   # 可中斷，重跑會接續
+    python -m quant_trader.data.universe   # 重建股票清單 config/universe_wide.yaml
 
 下市台股以 FinMind 未還原日線補上，單日漲跌超過 11% 視為公司行動不計報酬。
 """
 
-import argparse
 import os
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pandas as pd
@@ -18,7 +16,7 @@ import yaml
 from yfinance.exceptions import YFRateLimitError
 
 from quant_trader.config import CONFIG_DIR, FORECAST, load_yaml, resolve_path
-from quant_trader.data.market import COLUMNS, clean_ohlcv, fetch_cached
+from quant_trader.data.market import COLUMNS, clean_ohlcv
 from quant_trader.data.store import _safe_name
 
 PATH = CONFIG_DIR / "universe_wide.yaml"
@@ -39,7 +37,6 @@ def finmind(dataset, **params):
 
 
 def build():
-    """重建股票清單 config/universe_wide.yaml。"""
     info = finmind("TaiwanStockInfo")
     common = info[info.stock_id.str.fullmatch(r"[1-9]\d{3}") & info.type.isin(["twse", "tpex"])]
     common = common[~common.industry_category.str.contains(EXCLUDED) & ~common.stock_id.str.startswith("91")]
@@ -87,9 +84,20 @@ def neutralize_actions(frame):
     return adjusted
 
 
+def finmind_files(symbol):
+    return sorted(CACHE.glob(f"finmind_{symbol}_{START}_*.parquet"))
+
+
+def stopped(path):
+    """這份日線結束前一個月就沒有成交，代表已停止交易。"""
+    end = pd.Timestamp(path.stem.rsplit("_", 1)[1])
+    return not pd.read_parquet(path).index.max() > end - pd.Timedelta(days=30)
+
+
 def fetch_delisted(symbol, until):
-    path = CACHE / f"finmind_{symbol}_{START}_{until}.parquet"
-    if path.exists():
+    """已停止交易的股票只抓一次。"""
+    path, saved = CACHE / f"finmind_{symbol}_{START}_{until}.parquet", finmind_files(symbol)
+    if path in saved or (saved and stopped(saved[-1])):
         return
     raw = finmind("TaiwanStockPrice", data_id=symbol.split(".")[0], start_date=str(START), end_date=str(until))
     frame = pd.DataFrame(columns=COLUMNS, index=pd.DatetimeIndex([], name="date"), dtype=float)
@@ -118,39 +126,16 @@ def patient(fetch, *args):
             time.sleep(600)
 
 
-def download():
-    data = load_yaml(PATH)
-    indices = [name for m in FORECAST["markets"].values() for name in (m["calendar"], *m["leads"])]
-    names = [*dict.fromkeys(indices), *data["TW"]["listed"], *data["US"]["listed"]]
-    empty = []
-
-    def one(name):
-        if patient(fetch_cached, name, START, END, CACHE).empty:
-            empty.append(name)
-
-    with ThreadPoolExecutor(6) as pool:
-        for i, _ in enumerate(pool.map(one, names), 1):
-            if i % 200 == 0:
-                print(i, "/", len(names), time.strftime("%H:%M"), flush=True)
-    # Yahoo 已無行情的台股（多為近年下市或合併）改用 FinMind
-    until = data["TW"]["delisted"] | {s: str(END) for s in empty if s in set(data["TW"]["listed"])}
-    for symbol, day in until.items():
-        patient(fetch_delisted, symbol, min(date.fromisoformat(day), END))
-    print("完成；Yahoo 無資料", len(empty), "檔，FinMind 補", len(until), "檔")
-
-
 def bars_for(symbol):
     """只讀快取：Yahoo 有行情用 Yahoo，否則用 FinMind 日線；都沒有回傳空表。"""
     path = CACHE / f"{_safe_name(f'ohlcv_{symbol}_{START}_{END}')}.parquet"
     if path.exists():
         return clean_ohlcv(pd.read_parquet(path))
-    found = sorted(CACHE.glob(f"finmind_{symbol}_{START}_*.parquet"))
+    found = finmind_files(symbol)
     if found:
         return pd.read_parquet(found[-1])
     return pd.DataFrame(columns=COLUMNS, index=pd.DatetimeIndex([], name="date"), dtype=float)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["build", "download"])
-    {"build": build, "download": download}[parser.parse_args().action]()
+    build()

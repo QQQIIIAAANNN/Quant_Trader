@@ -1,0 +1,86 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from helpers import bars, build, state
+from quant_trader.forecast import features as f
+
+
+def dates(*days):
+    return pd.DatetimeIndex(days)
+
+
+def test_inputs_do_not_see_the_future():
+    raw = bars()
+    _, rows, *_, x = build(raw)
+    changed = raw.copy()
+    changed.iloc[400:] *= 1.3
+    _, again, *_, x2 = build(changed)
+    known = rows[rows < 400]
+    assert len(known) > 200 and np.array_equal(known, again[: len(known)])
+    np.testing.assert_array_equal(x[: len(known)], x2[: len(known)])
+
+
+def test_session_move_covers_only_sessions_finished_before_the_next_open():
+    close = pd.Series([100.0, 110, 121, 133.1], index=dates("2024-01-04", "2024-01-05", "2024-01-08", "2024-01-09"))
+    friday, monday = dates("2024-01-05"), dates("2024-01-08")
+    # 台股週五收盤後到週一開盤前，走完的是美股週五那天
+    assert f.session_move(friday, monday, close, 1)[0] == pytest.approx(np.log(110 / 100))
+    # 美股週五收盤後到週一開盤前，走完的是台股週一那天
+    assert f.session_move(friday, monday, close, 0)[0] == pytest.approx(np.log(121 / 110))
+
+
+def test_opening_move_uses_the_open_and_ignores_the_rest_of_that_day():
+    source = pd.DataFrame(dict(open=[99.0, 105.0], close=[100.0, 500.0]), index=dates("2024-01-05", "2024-01-08"))
+    friday, monday = dates("2024-01-05"), dates("2024-01-08")
+    assert f.opening_move(friday, monday, source)[0] == pytest.approx(np.log(105 / 100))
+    assert f.opening_move(friday, monday, source.iloc[:1])[0] == 0  # 當天休市：沒有新的走勢
+
+
+def test_reaction_learns_from_realized_outcomes_only():
+    rng = np.random.default_rng(0)
+    moves = rng.normal(0, 1, (500, 2))
+    realized = 0.5 * moves[:, 0] + rng.normal(0, 0.1, 500)
+    expected = f.reaction(moves, realized)
+    assert np.corrcoef(expected[300:], realized[300:])[0, 1] > 0.9
+    changed = realized.copy()
+    changed[400:] = 5
+    np.testing.assert_array_equal(expected[:401], f.reaction(moves, changed)[:401])
+
+
+def test_limit_lock_is_flagged_for_taiwan_only():
+    raw = bars()
+    raw.iloc[-1, :4] = raw.close.iloc[-2] * 1.07  # 2012 年的漲停，一價到底
+    frame = f.clean(raw)
+    unit = pd.Series(0.02, index=frame.index)
+    locked = f.limit_features(frame, "TW", unit).limit_locked
+    assert locked.iloc[-1] == 1 and not locked.iloc[:-1].any()
+    assert not f.limit_features(frame, "US", unit).to_numpy().any()
+
+
+def test_report_after_the_close_moves_the_next_session():
+    days = pd.bdate_range("2024-01-22", periods=10)
+    after, before = "2024-01-25T21:30:00.000Z", "2024-01-25T12:00:00.000Z"  # 紐約 16:30 與 07:00
+    assert days[f.reaction_days([after], days)[0]] == pd.Timestamp("2024-01-26")
+    assert days[f.reaction_days([before], days)[0]] == pd.Timestamp("2024-01-25")
+
+
+def test_only_routine_reports_count_as_scheduled():
+    # 100 是臨時預告，110 才是同一季的例行公布
+    assert f.routine(np.array([50, 100, 110, 175])).tolist() == [50, 175]
+    frame = f.clean(bars())
+    reports = [f"{frame.index[i]:%Y-%m-%d}T14:00:00Z" for i in (150, 215, 280)]
+    out = f.report_features(reports, frame, pd.Series(0.02, index=frame.index))
+    assert out.report_next.to_numpy().nonzero()[0].tolist() == [149, 214, 279]
+    assert out.report_week.to_numpy().nonzero()[0].tolist()[:4] == [145, 146, 147, 148]
+    assert out.report_today.to_numpy().nonzero()[0].tolist() == [150, 215, 280]
+    moves = np.abs(np.log(frame.close).diff()).iloc[[150, 215]] / 0.02
+    assert out.report_next_size.iloc[279] == pytest.approx(np.log(moves.mean().clip(0.3, 15)))
+
+
+def test_markets_share_the_same_columns():
+    raw = bars()
+    frame, known = f.clean(raw), state(raw.index)
+    taiwan = f.features(frame, known, "TW", [])
+    america = f.features(frame, known, "US", ["2010-10-20T21:00:00Z"])
+    assert taiwan.columns.equals(america.columns) and taiwan.iloc[-1].notna().all() and america.iloc[-1].notna().all()
