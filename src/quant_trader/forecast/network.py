@@ -1,0 +1,246 @@
+"""預測模型：Kronos 編碼器，加上直接預測分位數與趨勢機率的輸出層。
+
+直接輸出未來 K 線的分位數，不逐根抽樣：訓練目標就是評估指標，也不會累積自迴歸誤差。
+features 版只用數值特徵，從「歷史波動 × 訓練期分位數」基準開始學修正；
+Kronos 各版本再從訓練好的 features 版開始學修正，兩者的差距就是 Kronos 的貢獻。
+"""
+
+import subprocess
+import sys
+
+import numpy as np
+import torch
+from torch import nn
+from torch.nn.functional import binary_cross_entropy, binary_cross_entropy_with_logits, one_hot
+
+from quant_trader.config import FORECAST as CFG
+from quant_trader.config import resolve_path
+from quant_trader.forecast.panel import CONTEXT
+
+MODELS = resolve_path("data/models")
+SOURCE = MODELS / "Kronos"
+UPSTREAM = "https://github.com/shiyu-coder/Kronos.git"
+TAUS = CFG["quantiles"]
+HIDDEN = 256
+CLIP = 5.0
+OUTLIER = 15.0  # 標準化目標超過此值時截斷，避免單筆異常主導損失
+
+
+def upstream():
+    """下載固定版本的 Kronos 原始碼，回傳其 model 模組。"""
+    if not SOURCE.exists():
+        subprocess.run(["git", "clone", "-q", UPSTREAM, str(SOURCE)], check=True)
+        subprocess.run(["git", "-C", str(SOURCE), "checkout", "-q", CFG["model"]["repo"]], check=True)
+    if str(SOURCE) not in sys.path:
+        sys.path.append(str(SOURCE))
+    import model
+
+    return model
+
+
+def weights(name):
+    folder = MODELS / name
+    if not (folder / "model.safetensors").exists():
+        import truststore
+        from huggingface_hub import snapshot_download
+
+        truststore.inject_into_ssl()  # 採用系統信任的憑證，防毒軟體檢查連線時仍可驗證
+        snapshot_download(f"NeoQuasar/{name}", local_dir=folder)
+    return folder
+
+
+def pretrained(name):
+    kronos = upstream()
+    tokenizer = kronos.KronosTokenizer.from_pretrained(weights(CFG["model"]["tokenizer"]))
+    backbone = kronos.Kronos.from_pretrained(weights(name))
+    return tokenizer.eval().requires_grad_(False), backbone
+
+
+def mixed(device):
+    return torch.autocast(device, dtype=torch.bfloat16, enabled=device == "cuda")
+
+
+def scale_of(window):
+    """每個視窗前 CONTEXT 根的平均與標準差；之後的 K 線不參與，避免洩漏未來。"""
+    known = window[:, :CONTEXT]
+    return known.mean(1, keepdim=True), known.std(1, keepdim=True, unbiased=False) + 1e-5
+
+
+def normalize(window):
+    """與 Kronos 相同的標準化與截斷。"""
+    mean, std = scale_of(window)
+    return ((window - mean) / std).clamp(-CLIP, CLIP)
+
+
+def pinball(quantiles, target):
+    """quantiles：[…, 分位數]；target：[…]。回傳與 quantiles 同形狀的損失。"""
+    tau = torch.tensor(TAUS, device=quantiles.device)
+    gap = target[..., None] - quantiles
+    return torch.maximum(tau * gap, (tau - 1) * gap)
+
+
+def summary(quantiles, chance, y, trend, direction_weight):
+    """整批樣本的損失：價格分位數損失加上趨勢交叉熵。"""
+    price = pinball(torch.as_tensor(quantiles), torch.as_tensor(y).clamp(-OUTLIER, OUTLIER)).mean().item()
+    direction = binary_cross_entropy(torch.as_tensor(chance), torch.as_tensor(trend).float()).item()
+    return dict(val=price + direction_weight * direction, price=price, direction=direction)
+
+
+class Forecaster(nn.Module):
+    def __init__(self, arm, model, base, prior, center, scale, start=None, kline_only=False, dropout=0.0):
+        """base：[市場, 目標, 分位數]；prior：[市場, 趨勢標籤] 訓練期比例；center、scale：特徵標準化。
+
+        start：已訓練的 features 版；有提供時以它的預測取代 base 與 prior 作為起點。
+        kline_only：不使用數值特徵，只靠編碼器讀 K 線。
+        """
+        super().__init__()
+        self.arm, self.start = arm, start and start.requires_grad_(False)
+        self.kline_only = kline_only
+        width = 0
+        if arm != "features":
+            self.tokenizer, self.backbone = pretrained(model)
+            width = self.backbone.d_model
+            if arm == "scratch":
+                self.backbone.apply(self.backbone._init_weights)
+            self.backbone.requires_grad_(arm != "frozen")
+            self.norm = nn.LayerNorm(width)
+        for name, value in dict(base=base, prior=prior, center=center, scale=scale).items():
+            self.register_buffer(name, torch.as_tensor(value, dtype=torch.float32))
+        self.shape = base.shape[1:]
+        self.body = nn.Sequential(
+            nn.Linear(width + len(center) * (not kline_only) + len(base), HIDDEN), nn.GELU(), nn.Dropout(dropout),
+            nn.Linear(HIDDEN, HIDDEN), nn.GELU(), nn.Dropout(dropout),
+        )  # fmt: skip
+        self.head = nn.Linear(HIDDEN, int(np.prod(self.shape)) + prior.shape[1])
+        nn.init.zeros_(self.head.weight)
+        nn.init.zeros_(self.head.bias)
+
+    def train(self, mode=True):
+        """固定不動的部分維持推論模式，不套用 dropout。"""
+        super().train(mode)
+        if self.start:
+            self.start.eval()
+        if self.arm == "frozen":
+            self.backbone.eval()
+        return self
+
+    def encode(self, window, stamp, span):
+        """每個視窗最後 span 根的隱狀態；編碼器是因果的，每根只看得到自己以前的資料。"""
+        with torch.no_grad():
+            tokens = self.tokenizer.encode(normalize(window), half=True)
+        net = self.backbone
+        hidden = net.token_drop(net.embedding(list(tokens)) + net.time_emb(stamp))
+        for layer in net.transformer:
+            hidden = layer(hidden)
+        return self.norm(net.norm(hidden)[:, -span:])
+
+    def forward(self, window, stamp, x, market):
+        """x：[視窗, span, 特徵]。回傳分位數 [視窗, span, 目標, 分位數] 與趨勢 logit [視窗, span, 標籤]。"""
+        span = x.shape[1]
+        side = [one_hot(market, len(self.base)).to(x.dtype)[:, None].expand(-1, span, -1)]
+        if not self.kline_only:
+            side.insert(0, ((x - self.center) / self.scale).clamp(-CLIP, CLIP))
+        if self.arm != "features":
+            side.insert(0, self.encode(window, stamp, span))
+        out = self.head(self.body(torch.cat(side, dim=-1))).float()
+        size = self.shape[0] * self.shape[1]
+        if self.start:
+            quantiles, logits = self.start(window, stamp, x, market)
+        else:
+            quantiles, logits = self.base[market][:, None], torch.logit(self.prior[market])[:, None]
+        return quantiles + out[..., :size].unflatten(-1, self.shape), logits + out[..., size:]
+
+    def groups(self, lr_head, lr_backbone):
+        """編碼器與輸出層分開設定學習率。"""
+        inner = [p for p in self.backbone.parameters() if p.requires_grad] if self.arm != "features" else []
+        known = {id(p) for p in inner}
+        outer = [p for p in self.parameters() if p.requires_grad and id(p) not in known]
+        return [dict(params=outer, lr=lr_head), dict(params=inner, lr=lr_backbone)]
+
+    def loss(self, store, rows, allowed, settings):
+        inputs, y, trend, mask = store.batch(rows, settings["span"], allowed)
+        with mixed(store.device):
+            quantiles, logits = self(*inputs)
+        price = pinball(quantiles, y.clamp(-OUTLIER, OUTLIER)).mean((-1, -2))
+        direction = binary_cross_entropy_with_logits(logits, trend.float(), reduction="none").mean(-1)
+        return ((price + settings["direction_weight"] * direction) * mask).sum() / mask.sum()
+
+    @torch.no_grad()
+    def infer(self, window, stamp, x, market):
+        """視窗最後一根的標準化分位數（已排序，避免交叉）與趨勢機率。"""
+        self.eval()
+        with mixed(window.device.type):
+            quantiles, logits = self(window, stamp, x, market)
+        return quantiles[:, -1].sort(dim=-1).values.cpu().numpy(), torch.sigmoid(logits[:, -1]).cpu().numpy()
+
+    def predict(self, store, rows, size=2048):
+        parts = [self.infer(*store.batch(part)[0]) for part in np.array_split(rows, np.ceil(len(rows) / size))]
+        return tuple(np.concatenate(p) for p in zip(*parts))
+
+    def validate(self, store, rows, settings):
+        return summary(*self.predict(store, rows), store.y[rows], store.trend[rows], settings["direction_weight"])
+
+
+class Store:
+    """兩個市場的行情與樣本，整份放在運算裝置上，視窗用索引取出。"""
+
+    def __init__(self, panels, device):
+        def join(key, dtype=None):
+            return torch.as_tensor(np.concatenate([p[key] for p in panels]), dtype=dtype, device=device)
+
+        self.device = device
+        shift = np.cumsum([0] + [len(p["bars"]) for p in panels[:-1]])
+        rise = np.cumsum([0] + [p["segment"][-1] + 1 for p in panels[:-1]])
+        self.pos = np.concatenate([p["pos"] + s for p, s in zip(panels, shift)])
+        self.segment = np.concatenate([p["segment"] + r for p, r in zip(panels, rise)])
+        self.market = np.concatenate([np.full(len(p["pos"]), i) for i, p in enumerate(panels)])
+        self.symbol = np.concatenate([p["symbols"][p["code"]] for p in panels])
+        self.day, self.end, self.core, self.vol, self.y, self.x, self.trend = (
+            np.concatenate([p[k] for p in panels]) for k in ("day", "end", "core", "vol", "y", "x", "trend")
+        )
+        row_at = np.full(len(self.segment), -1)
+        row_at[self.pos] = np.arange(len(self.pos))
+        self.on_device = dict(
+            bars=join("bars"), stamps=join("stamps", torch.long), y=join("y"), x=join("x"), trend=join("trend"),
+            row_at=torch.as_tensor(row_at, device=device), pos=torch.as_tensor(self.pos, device=device),
+            market=torch.as_tensor(self.market, device=device), vol=join("vol"),
+        )  # fmt: skip
+
+    def split(self, name, pool="core"):
+        """依預測起點取段，標籤也必須在該段內到期。"""
+        first, last = (np.datetime64(d) for d in CFG["split"][name])
+        chosen = (self.day >= first) & (self.end <= last)
+        return np.flatnonzero(chosen & self.core if pool == "core" else chosen)
+
+    def thin(self, rows, step):
+        """每 step 個日期取一天。"""
+        return rows[np.isin(self.day[rows], np.unique(self.day[rows])[::step])]
+
+    def anchors(self, rows, span):
+        """視窗 CONTEXT + span − 1 根都在同一段行情內的樣本。"""
+        first = self.pos[rows] - (CONTEXT + span - 2)
+        return rows[(first >= 0) & (self.segment[np.maximum(first, 0)] == self.segment[self.pos[rows]])]
+
+    def allow(self, rows):
+        """標記可用於訓練的樣本，視窗內其他期間的樣本不計分。"""
+        mask = torch.zeros(len(self.pos), dtype=torch.bool, device=self.device)
+        mask[torch.as_tensor(rows, device=self.device)] = True
+        return mask
+
+    def window(self, rows, before=CONTEXT, after=0):
+        """樣本當日往前 before 根（含當日）到往後 after 根的位置、行情與時間。"""
+        d = self.on_device
+        at = d["pos"][torch.as_tensor(rows, device=self.device)][:, None]
+        at = at + torch.arange(1 - before, after + 1, device=self.device)
+        return at, d["bars"][at], d["stamps"][at]
+
+    def batch(self, rows, span=1, allowed=None):
+        """回傳模型輸入、價格目標、趨勢標籤與計分遮罩 [視窗, span]。"""
+        d = self.on_device
+        at, bars, stamps = self.window(rows, CONTEXT + span - 1)
+        row = d["row_at"][at[:, -span:]]
+        known = row >= 0
+        row = row.clamp(min=0)
+        mask = known if allowed is None else known & allowed[row]
+        market = d["market"][torch.as_tensor(rows, device=self.device)]
+        return (bars, stamps, d["x"][row], market), d["y"][row], d["trend"][row], mask

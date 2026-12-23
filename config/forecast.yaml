@@ -1,0 +1,53 @@
+# K 線與趨勢預測的資料切分、任務與訓練設定
+history: 2003-01-01
+end: 2026-11-30          # 行情快照終日
+markets:
+  # top：每日依近 60 日成交值中位數，取前幾檔評估；train_top：訓練用較大的範圍
+  # leads：本市場收盤後、下次開盤前會走完一個交易日的另一市場；lead_lag 1 代表它的收盤落在本市場隔天
+  TW: {calendar: ^TWII, top: 200, train_top: 600, leads: [SPY, ^SOX, TSM], lead_lag: 1}
+  US: {calendar: SPY, top: 200, train_top: 600, leads: [^TWII, ^HSI, ^N225], lead_lag: 0}
+context: 128             # 輸入的日 K 根數
+bars: 5                  # 逐日預測的 K 線根數
+horizons: [1, 5, 20]     # 趨勢方向的預測天數
+quantiles: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+split:                   # 依預測起點分段；標籤跨到下一段的樣本排除
+  train: [2005-01-01, 2022-12-31]
+  val: [2023-01-01, 2025-06-30]     # 選模型與早停
+  test: [2025-09-10, 2026-11-30]    # Kronos 公開之後，只在模型選定後評估
+model:
+  repo: 67b630e67f6a18c9e9be918d9b4337c960db1e9a   # github.com/shiyu-coder/Kronos
+  tokenizer: Kronos-Tokenizer-base
+live: adapted            # 預測指令使用的版本
+train:                   # 所有版本的預設，runs 可逐項覆寫
+  model: Kronos-small
+  seed: 42
+  batch: 256             # 每步的視窗數
+  span: 32               # 每個視窗最後幾根都各自預測未來，提高資料利用率
+  steps: 100             # 每輪步數
+  epochs: 6
+  patience: 2
+  ema: 0.98              # 權重移動平均；驗證與存檔都用平均後的權重
+  lr_head: 3.0e-4
+  lr_backbone: 2.0e-5
+  weight_decay: 0.05
+  dropout: 0.3           # 輸出層
+  direction_weight: 0.2
+  pool: wide
+  kline_only: false
+  init: null
+# arm：features 只用數值特徵，是其他版本的起點；scratch 同架構隨機初始；frozen 預訓練權重不動；tuned 整個模型一起微調；
+#      generative 是 Kronos 原本逐根抽樣的用法，epochs 0 代表不微調
+# init：編碼器改從另一個 generative 版本的權重開始
+# pool：core 只用主要股票訓練，wide 用較大的範圍；kline_only：不給數值特徵，只靠 Kronos 看 K 線
+runs:
+  features: {arm: features, lr_head: 1.0e-3, steps: 250, epochs: 12, patience: 4}
+  scratch: {arm: scratch, lr_backbone: 2.0e-4}
+  frozen: {arm: frozen}
+  tuned: {arm: tuned}
+  alone: {arm: tuned, kline_only: true, lr_head: 1.0e-3, lr_backbone: 6.0e-5, epochs: 8}
+  zeroshot: {arm: generative, epochs: 0}
+  generative: {arm: generative, lr_backbone: 5.0e-5, epochs: 10}
+  adapted: {arm: tuned, init: generative}
+  adapted_alone: {arm: tuned, init: generative, kline_only: true, lr_head: 1.0e-3, lr_backbone: 6.0e-5, epochs: 8}
+  generative_base: {arm: generative, model: Kronos-base, lr_backbone: 5.0e-5, batch: 128, steps: 250, epochs: 4}
+  adapted_base: {arm: tuned, model: Kronos-base, init: generative_base, batch: 128}

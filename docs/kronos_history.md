@@ -1,4 +1,6 @@
-# Kronos 預測力評估
+# Kronos 先前實驗紀錄
+
+2026-12-23 以前的實驗，當時目標是選股與擇時，且只在 CPU 上微調最後一層的 rank 4 更新；程式都在 `legacy/`，數字不與目前的預測研究直接比較。
 
 [Kronos](https://github.com/shiyu-coder/Kronos)（AAAI 2026）是以 45 個交易所 K 線預訓練的開源基礎模型，輸入 OHLCV，自迴歸產生未來 K 線。本文件檢驗它的零樣本（不微調）預測，能否當作本專案的選股或擇時訊號。
 
@@ -117,7 +119,7 @@ python legacy/research/kronos/evaluate.py reports/base_distribution.parquet
 
 ## 8. 純多頭 20 日方向微調
 
-[官方模型表](https://github.com/shiyu-coder/Kronos#model-zoo)中可取得的最大版本是 [Kronos-base](https://huggingface.co/NeoQuasar/Kronos-base)（102.3M），large 未釋出。另以 [Kronos-small](https://huggingface.co/NeoQuasar/Kronos-small)（24.7M）對照。版本與重跑指令見 [研究說明](../research/trend/README.md)。僅比較這兩個公開版本。
+[官方模型表](https://github.com/shiyu-coder/Kronos#model-zoo)中可取得的最大版本是 [Kronos-base](https://huggingface.co/NeoQuasar/Kronos-base)（102.3M），large 未釋出。另以 [Kronos-small](https://huggingface.co/NeoQuasar/Kronos-small)（24.7M）對照。版本與重跑指令見 [研究說明](../legacy/research/trend/README.md)。僅比較這兩個公開版本。
 
 - 64 日 OHLCV 與估算成交額、日曆。共用 1,283 筆 2007～2016 年的非重疊持有期個股標籤，台股因基準上市資料自 2009 年起。標籤為隔日開盤至第 20 日收盤扣除雙邊成本後是否獲利。輸入與當期標籤沒有重疊。
 - r0 固定預訓練參數，只訓練二元分類頭。r4 在最後區塊 FFN 的 w2 投影加 rank 4 更新，同時訓練分類頭，凍結其他參數。使用 CPU 預算固定部分的表示，與上游 decode_s1 檢查一致。固定種子 42、8 輪、批量 32、AdamW 學習率 0.001。未重新訓練 tokenizer 或整個生成模型。
@@ -137,7 +139,7 @@ python legacy/research/kronos/evaluate.py reports/base_distribution.parquet
 
 ## 9. 多期回放與收盤區間校準
 
-檢查 [K 線圖](forecast.md) 的原始 Kronos-base 生成結果。每次用 64 日行情、32 條路徑，預測起點收盤到預定到期收盤。這與第 8 節使用微調分類頭、次日開盤進場的任務不同。試驗不改交易參數或部位大小。
+檢查 [K 線圖](../legacy/docs/forecast.md) 的原始 Kronos-base 生成結果。每次用 64 日行情、32 條路徑，預測起點收盤到預定到期收盤。這與第 8 節使用微調分類頭、次日開盤進場的任務不同。試驗不改交易參數或部位大小。
 
 沿用 2026-11-30 快照及 21 檔標的，含 0050、SPY、QQQ。從 2025-09-10 起按各市場預定交易日，每 20 日取一次 5 日與 20 日預測，每 60 日另取一次 60 日預測。同市場同期間的報酬視窗不重疊。5 日只取部分起點。720 筆中 719 筆有效。南亞科 2025-12-09 的 60 日路徑有非正價格，該期間整筆列為失效，不重抽或補價。5、20 日只檢查截至各自終點的輸出。
 
@@ -279,7 +281,7 @@ python legacy/research/kronos/evaluate.py reports/base_distribution.parquet
 
 ## 13. 純技術預測與權重驗證
 
-[重跑與使用](../legacy/research/joint/README.md#收盤技術預測獨立驗收) · [參數](../config/technical.yaml)
+[重跑與使用](../legacy/research/joint/README.md#收盤技術預測獨立驗收) · [參數](../legacy/config/technical.yaml)
 
 維持同一份 Kronos-base 和一組低秩參數。個股主目標改為當日收盤到第 20 個交易日收盤的同市場報酬百分位。大盤和個股另輸出 5、20、60 日上漲機率。未使用報酬率最高的交易策略挑選指標，亦未將預測連動買賣、停損、基本面或消息面。
 

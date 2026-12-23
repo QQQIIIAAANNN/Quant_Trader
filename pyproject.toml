@@ -1,7 +1,7 @@
 [project]
 name = "quant-trader"
 version = "0.1.0"
-description = "台美股跨市場波段量化交易"
+description = "微調 Kronos，預測台美股 K 線與趨勢"
 requires-python = ">=3.11"
 dependencies = [
     "pandas>=2.2",
@@ -10,18 +10,17 @@ dependencies = [
     "pyarrow>=15.0",
     "yfinance>=0.2.40",
     "requests>=2.31",
-    "beautifulsoup4>=4.11",
-    "urllib3>=1.26",
-    "anthropic>=2.19",
-    "pydantic>=2.0",
-    "exchange-calendars>=4.13,<5",
+    "torch>=2.4",
+    "einops",
+    "safetensors",
+    "huggingface_hub<1",
+    "tqdm",
+    "truststore",
     "tzdata; platform_system == 'Windows'",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
-forecast = ["torch>=2.4", "einops", "safetensors", "huggingface_hub<1"]
-news = ["torch>=2.4", "transformers>=4.55,<5"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -30,9 +29,6 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-[tool.setuptools.package-data]
-quant_trader = ["backtest/*.html", "monitor/*.html"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src", "."]
+pythonpath = ["src"]
