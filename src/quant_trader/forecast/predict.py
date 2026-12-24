@@ -1,11 +1,11 @@
 """預測指定股票接下來的 K 線與趨勢。
 
     python -m quant_trader.forecast.predict 2330.TW AAPL
-    python -m quant_trader.forecast.predict 2330.TW --quotes TX=0.8 2330.TW=1.2 2454.TW=0.5
+    python -m quant_trader.forecast.predict 2330.TW 8299.TWO --quotes 8299.TWO=1.2
 
 起點是最近一個已收盤的交易日，並納入其他市場到執行當下的隔夜走勢，因此越接近開盤越準。
-美股的盤前價會自動抓取；台股開盤前的漲跌幅（%）要自己填：TX 是台指期，個股是試撮價，都相對前一日收盤。
-其他股票的報價也用得上：同類股一起跳空時，沒有報價的股票也會跟著修正。
+開盤前的報價會自動抓取：美股是盤前價，台股是台指期與個股期貨。同類股一起跳空時，沒有報價的股票也會跟著修正。
+沒有期貨的台股可以自己填試撮價相對前一日收盤的漲跌幅（%），填的優先；台指期的代號是 TX。
 """
 
 import argparse
@@ -21,7 +21,7 @@ import yfinance as yf
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.data.market import clean_ohlcv, normalize_ohlcv
-from quant_trader.data.quotes import INDEX, NOTHING, fetch_quotes, is_taiwan, premarket_move, quotes_for
+from quant_trader.data.quotes import INDEX, NOTHING, fetch_quotes, futures_code, futures_now, is_taiwan, premarket_move, quotes_for
 from quant_trader.data.reports import fetch_reports, next_report
 from quant_trader.forecast.features import clean, features, market_state
 from quant_trader.forecast.network import TAUS
@@ -88,19 +88,31 @@ def report_times(symbol, day):
 def typed_quotes(pairs):
     """指令中的「代號=漲跌幅%」，換成對數漲跌。"""
     moves = {name: np.log1p(float(percent) / 100) for name, percent in (pair.split("=") for pair in pairs)}
-    if any(is_taiwan(name) for name in moves) and "TX" not in moves:
-        raise ValueError("填台股個股的漲跌幅時，也要填台指期，例如 TX=0.8")
     return {INDEX if name == "TX" else name: move for name, move in moves.items()}
 
 
-def quotes_until(following, symbol, typed, fetch=fetch_quotes):
-    """歷來的報價，最後一筆是 following 即將開盤的這一次；台股這一次只能由指令填寫。"""
+def taiwan_quotes(following, typed):
+    """台股 following 開盤前的漲跌：期貨自動抓取，指令填的優先。"""
+    try:
+        live = futures_now(following)
+    except requests.RequestException as error:
+        print(f"期貨報價暫時抓不到：{error}")
+        live = {}
+    moves = live | typed
+    if any(is_taiwan(name) for name in typed) and INDEX not in moves:
+        raise ValueError("現在抓不到台指期；填台股個股的漲跌幅時，也要填台指期，例如 TX=0.8")
+    return moves if INDEX in moves else {}
+
+
+def quotes_until(following, symbol, taiwan, fetch=fetch_quotes):
+    """歷來的報價，最後一筆是 following 即將開盤的這一次；taiwan：依交易日讀取台股這一次的報價。"""
     if not is_taiwan(symbol):
         return fetch(symbol)
-    if symbol not in typed:
+    now = taiwan(following)
+    if symbol not in now:
         return NOTHING
-    past = fetch(symbol) if symbol == INDEX else NOTHING
-    return pd.concat([past[past.index < following], pd.DataFrame(dict(move=typed[symbol], after=np.nan), [following])])
+    past = fetch(symbol) if futures_code(symbol) else NOTHING
+    return pd.concat([past[past.index < following], pd.DataFrame(dict(move=now[symbol]), [following])])
 
 
 def leaders(market):
@@ -110,10 +122,10 @@ def leaders(market):
     return list(saved["symbols"][saved["code"][saved["core"] & (day == day.max())]])
 
 
-def others_quotes(market, following, typed, quotes):
-    """今天開盤前各股的漲跌：台股取自指令，美股抓主要股票的盤前價；大盤還沒有報價時不抓。"""
+def others_quotes(market, following, taiwan, quotes):
+    """今天開盤前各股的漲跌：台股用全部的期貨報價，美股抓主要股票的盤前價；大盤還沒有報價時不抓。"""
     if market == "TW":
-        return typed
+        return taiwan(following)
     calendar = CFG["markets"][market]["calendar"]
     if following not in quotes(following, calendar).move.dropna().index:
         return {}
@@ -178,17 +190,17 @@ def trend_table(chance):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("symbols", nargs="+", help="Yahoo 代號，例如 2330.TW、6488.TWO、AAPL")
-    parser.add_argument("--quotes", nargs="+", default=[], metavar="代號=漲跌幅", help="開盤前的漲跌幅，單位 %%，例如 TX=0.8 2330.TW=1.2")
+    parser.add_argument("--quotes", nargs="+", default=[], metavar="代號=漲跌幅", help="自己填台股開盤前的漲跌幅，單位 %%，例如 8299.TWO=1.2")
     parser.add_argument("--run", default=CFG["live"], help="使用的模型版本")
     args = parser.parse_args()
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     load, device = functools.cache(recent), "cuda" if torch.cuda.is_available() else "cpu"
-    typed = typed_quotes(args.quotes)
-    quotes = functools.cache(functools.partial(quotes_until, typed=typed))
+    taiwan = functools.cache(functools.partial(taiwan_quotes, typed=typed_quotes(args.quotes)))
+    quotes = functools.cache(functools.partial(quotes_until, taiwan=taiwan))
 
     @functools.cache
     def peers(market, following):
-        return peers_until(market, following, others_quotes(market, following, typed, quotes))
+        return peers_until(market, following, others_quotes(market, following, taiwan, quotes))
 
     arrays, infos = zip(*(inputs(symbol, load, quotes, peers) for symbol in args.symbols))
     window, stamp, x, market = (torch.as_tensor(np.stack(part), device=device) for part in zip(*arrays))

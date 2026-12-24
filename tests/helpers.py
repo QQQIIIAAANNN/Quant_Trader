@@ -28,10 +28,10 @@ def state(index, seed=9):
 
 
 def quoted(raw, first=400):
-    """假的報價：開盤前的貼近實際開盤，前一晚盤後的與其他股票推估的差得多一些；從第 first 天開始才有。"""
+    """假的報價：開盤前的貼近實際開盤、都是剛成交的，前一晚盤後的與其他股票推估的差得多一些；從第 first 天開始才有。"""
     gap, rng = np.log(raw.open / raw.close.shift()), np.random.default_rng(5)
     move, after = gap + rng.normal(0, 0.002, len(raw)), gap.shift(-1) + rng.normal(0, 0.004, len(raw))
-    return pd.DataFrame(dict(move=move, after=after, peer=gap + rng.normal(0, 0.004, len(raw)))).iloc[first:]
+    return pd.DataFrame(dict(move=move, after=after, age=0.0, peer=gap + rng.normal(0, 0.004, len(raw)))).iloc[first:]
 
 
 def build(raw, quotes=None):

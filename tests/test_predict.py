@@ -49,21 +49,37 @@ def test_live_inputs_equal_the_training_sample(monkeypatch):
     np.testing.assert_array_equal(stamp, panel.stamps(frame.index[today + 1 - panel.CONTEXT : today + 1]))
 
 
-def test_taiwan_quotes_come_from_the_command():
+def test_taiwan_quotes_come_from_futures_and_the_command(monkeypatch):
     friday, monday = pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
-    typed = predict.typed_quotes(["TX=0.8", "2330.TW=-1.2"])
-    history = pd.DataFrame(dict(move=[0.01, 0.5], after=np.nan), [friday, monday])
+    monkeypatch.setattr(predict, "futures_now", lambda day: {INDEX: np.log(1.008), "2330.TW": 0.03, "2454.TW": 0.02})
+    monkeypatch.setattr(predict, "futures_code", dict(zip([INDEX, "2330.TW"], ["TXF", "CDF"])).get)
+    history = pd.DataFrame(dict(move=[0.01, 0.5]), [friday, monday])
+
+    def taiwan(day):
+        return predict.taiwan_quotes(day, predict.typed_quotes(["2330.TW=-1.2", "8299.TWO=2"]))
 
     def last(symbol):
-        moves = predict.quotes_until(monday, symbol, typed, lambda _: history).move
+        moves = predict.quotes_until(monday, symbol, taiwan, lambda _: history).move
         return moves.index[-1], moves.iloc[-1], len(moves)
 
     assert last(INDEX) == (monday, pytest.approx(np.log(1.008)), 2)
-    assert last("2330.TW") == (monday, pytest.approx(np.log(0.988)), 1)
+    assert last("2330.TW") == (monday, pytest.approx(np.log(0.988)), 2)  # 填的優先
+    assert last("8299.TWO") == (monday, pytest.approx(np.log(1.02)), 1)
     assert last("AAPL") == (monday, 0.5, 2)
-    assert predict.quotes_until(monday, "2317.TW", typed, None).empty
+    assert predict.quotes_until(monday, "2317.TW", taiwan, None).empty
+    assert predict.others_quotes("TW", monday, taiwan, None) == taiwan(monday)
+
+
+def test_taiwan_stock_quotes_need_the_index(monkeypatch):
+    def refuse(_):
+        raise predict.requests.ConnectionError
+
+    monkeypatch.setattr(predict, "futures_now", refuse)
+    typed = predict.typed_quotes
+    assert predict.taiwan_quotes(None, {}) == {}
+    assert list(predict.taiwan_quotes(None, typed(["TX=0.8", "2330.TW=1.2"]))) == [INDEX, "2330.TW"]
     with pytest.raises(ValueError):
-        predict.typed_quotes(["2330.TW=1.2"])
+        predict.taiwan_quotes(None, typed(["2330.TW=1.2"]))
 
 
 def test_peers_use_only_the_stocks_quoted_today(monkeypatch, tmp_path):
@@ -87,11 +103,10 @@ def test_us_quotes_are_fetched_only_after_premarket_trading_begins(monkeypatch):
     monkeypatch.setattr(predict, "premarket_move", dict(SPY=0.01, AAPL=0.02, NVDA=np.nan).get)
 
     def ask(day):
-        return predict.others_quotes("US", today, {}, lambda *_: pd.DataFrame(dict(move=0.01), index=[day]))
+        return predict.others_quotes("US", today, None, lambda *_: pd.DataFrame(dict(move=0.01), index=[day]))
 
     assert ask(today) == dict(SPY=0.01, AAPL=0.02)
     assert ask(pd.Timestamp("2024-01-05")) == {}
-    assert predict.others_quotes("TW", today, {INDEX: 0.01}, None) == {INDEX: 0.01}
 
 
 def test_sources_that_have_not_moved_yet_are_listed():

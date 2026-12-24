@@ -109,12 +109,29 @@ def test_own_quotes_are_corrected_by_their_past_errors():
     opened = (gap / 0.02).shift(-1).iloc[300:-1]
 
     def guess(move):
-        quotes = pd.DataFrame(dict(move=move, after=np.nan, peer=np.nan)).iloc[100:]
+        quotes = pd.DataFrame(dict(move=move, after=np.nan, age=np.nan, peer=np.nan)).iloc[100:]
         return f.overnight_features(frame, state(raw.index), quotes, unit)[f.OPENING].sum(axis=1).iloc[300:-1]
 
     np.testing.assert_allclose(guess(gap), opened, atol=1e-9)  # 一向準確的報價不修正
     raw_error = ((gap + noise) / 0.02).shift(-1).iloc[300:-1] - opened
     assert (guess(gap + noise) - opened).std() < 0.9 * raw_error.std()
+
+
+def test_old_quotes_are_trusted_less():
+    raw, rng = bars(), np.random.default_rng(7)
+    frame, unit, gap = f.clean(raw), pd.Series(0.02, index=raw.index), np.log(raw.open / raw.close.shift())
+    old = pd.Series(rng.random(len(raw)) < 0.5, raw.index)
+    move = gap + rng.normal(0, 0.001, len(raw)) + old * rng.normal(0, 0.05, len(raw))  # 很久沒成交的報價幾乎沒有參考價值
+    opened = (gap / 0.02).shift(-1).iloc[300:-1]
+
+    def miss(age):
+        quotes = pd.DataFrame(dict(move=move, after=np.nan, age=age, peer=np.nan))
+        out = f.overnight_features(frame, state(raw.index), quotes, unit).iloc[300:-1]
+        return (out[f.OPENING].sum(axis=1) - opened).std(), out.quote_own
+
+    known, own = miss(old * 300.0)
+    assert known < 0.8 * miss(0.0)[0]
+    assert set(own.round(3)) == {1.0, round(f.STALE / (f.STALE + 300), 3)}
 
 
 def test_other_stocks_sharpen_the_gap_without_own_quotes():

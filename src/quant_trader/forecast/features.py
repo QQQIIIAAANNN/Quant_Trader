@@ -21,6 +21,7 @@ CLIP = 8.0  # 隔夜走勢與個股反應以波動為單位，截斷在此範圍
 MEMORY = 500  # 估計個股反應時，過去資料權重的半衰期（交易日）
 PENALTY = 0.25
 QUOTE_WEIGHT = 5  # 報價與盤後價比其他市場可靠，放大後受到的懲罰較小
+STALE = 30  # 報價的最後一筆成交距今幾分鐘時，新鮮程度剩一半
 MIN_HISTORY = 40
 WEEK = 5
 QUARTER = (40, 30)  # 例行財報：距上一次至少 40 個交易日，且之後 30 個交易日內沒有另一次
@@ -120,13 +121,15 @@ def price_features(frame, state):
 def overnight_features(frame, state, quotes, unit):
     """依其他市場的隔夜走勢與自己的盤後價預期的跳空與漲跌，以及開盤前報價帶來的修正。
 
-    沒有個股報價時由大盤與其他股票的報價推估；有的時候以個股報價為主，再依它過去的誤差向推估值靠攏。
+    沒有個股報價時由大盤與其他股票的報價推估；有的時候以個股報價為主，再依它過去的誤差與新鮮程度向推估值靠攏。
     """
     logc, logo = np.log(frame.close), np.log(frame.open)
     following = frame.index + pd.to_timedelta(state.days_to_next, unit="D")
     own, peer = (quotes[name].reindex(following).to_numpy() / unit.to_numpy() for name in ("move", "peer"))
     moves = state.drop(columns=STATE).div(np.sqrt(unit), axis=0).clip(-CLIP, CLIP)
     after = (quotes.after.reindex(frame.index) / unit).clip(-CLIP, CLIP)
+    age = np.nan_to_num(quotes.age.reindex(following).to_numpy())
+    fresh = STALE / (STALE + age)
     others = np.nan_to_num(np.column_stack([moves.drop(columns="quote"), QUOTE_WEIGHT * after]))
     quoted = np.column_stack([moves.quote, peer.clip(-CLIP, CLIP)])
     has_own = np.isfinite(own)
@@ -138,10 +141,10 @@ def overnight_features(frame, state, quotes, unit):
         expected = reaction(others, realized)
         inferred = reaction(np.column_stack([others, QUOTE_WEIGHT * quoted]), realized)
         ahead = np.where(has_own, own - inferred, 0)
-        corrected = own + reaction(QUOTE_WEIGHT * ahead[:, None], realized - own)
+        corrected = own + reaction(QUOTE_WEIGHT * np.column_stack([ahead, ahead * (1 - fresh)]), realized - own)
         out[f"expected_{name}"] = expected
         out[f"quote_{name}"] = np.where(known, np.where(has_own, corrected, inferred) - expected, 0)
-    out |= dict(quote_market=quoted[:, 0], quote_known=known, quote_own=has_own)
+    out |= dict(quote_market=quoted[:, 0], quote_known=known, quote_own=has_own * fresh)
     return pd.DataFrame(out, index=frame.index, dtype=float)
 
 
@@ -201,7 +204,7 @@ def report_features(accepted, frame, unit):
 def features(frame, state, market, reports, quotes):
     """所有數值輸入；兩個市場的欄位相同。
 
-    reports：財報受理時間，台股為空；quotes：自己的報價（move）、盤後價（after）與其他股票報價推估的跳空（peer）。
+    reports：財報受理時間，台股為空；quotes：自己的報價（move）與距今時間（age）、盤後價（after）、其他股票報價推估的跳空（peer）。
     """
     state = state.reindex(frame.index)
     price = price_features(frame, state)

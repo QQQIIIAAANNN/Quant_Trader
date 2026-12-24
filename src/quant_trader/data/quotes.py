@@ -1,12 +1,13 @@
 """開盤前最後的報價與美股前一晚的盤後價，都是相對前一日收盤的對數漲跌。
 
 move：開盤前的報價，索引是即將開盤的交易日；after：盤後最後一筆，索引是剛收盤的交易日。
+age：美股報價的最後一筆成交距 09:15 幾分鐘，越久越不可靠；台股留空。
 台股：08:45 開盤的期貨。大盤用台指期；個股只採用成交活絡的個股期貨，冷門的第一筆成交常在現股開盤之後，等於偷看答案。
 美股：美東 09:15 以前最後一筆盤前成交。近 60 天取自 Yahoo 五分鐘線，2016 年起取自一分鐘行情，其餘以 Yahoo 小時線補上。
 """
 
 import functools
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -14,15 +15,19 @@ import yfinance as yf
 
 from quant_trader.data.minutes import SAME_INDEX, minute_bars
 from quant_trader.data.store import _safe_name
+from quant_trader.data.taifex import INDEX_FUTURES, boards, opening_moves
 from quant_trader.data.universe import CACHE, END, START, finmind
 
 INDEX = "^TWII"
-COLUMNS = ["move", "after"]
+COLUMNS = ["move", "after", "age"]
 NOTHING = pd.DataFrame(index=pd.DatetimeIndex([]), columns=COLUMNS, dtype=float)
 MIN_CONTRACTS = 1000  # 個股期貨近 20 日成交量中位數的下限（口）
+ACTIVE = pd.Timedelta(days=7)  # 個股期貨最近這段期間還有達到下限，今天的報價才採用
 PREMARKET, CUTOFF, OPEN, CLOSE, EVENING = (pd.Timedelta(hours=h) for h in (4, 9.25, 9.5, 16, 20))  # 美東時間
-HOURLY_CUTOFF = pd.Timedelta(hours=9)  # 小時線標示 08:00 的盤前棒，事後查詢時實際收在 08:29
+HOURLY_CUTOFF = pd.Timedelta(hours=9)
+WIDTH = {"1m": 1, "5m": 5, "1h": 29}  # 每根涵蓋幾分鐘；小時線標示 08:00 的盤前棒，事後查詢時實際收在 08:29
 HOURLY_SPANS = ["730d", "2y"]  # 前者是交易日，將近三年；上市兩到三年的股票會被拒絕，改抓後者
+RECENT_DAYS = 59  # Yahoo 五分鐘線只保留 60 天
 MISMATCH = 0.03  # 分時線與日線的收盤差超過此值，代表那段期間的代號屬於別家公司
 
 
@@ -54,25 +59,32 @@ def futures_moves(rows):
     return np.log(main.open / (main.close - main.spread))[usual >= MIN_CONTRACTS]
 
 
-def extended_moves(bars, daily, cutoff=CUTOFF):
+def extended_moves(bars, daily, interval, cutoff=CUTOFF):
     """盤前與盤後最後一筆成交的漲跌；除息日的前收先扣掉股利。還沒開盤的那天，盤前取到最新一筆。
 
     bars：含盤前盤後的分時線；daily：同一分割基準、未還原股利的日線。
     """
     local = bars.index.tz_convert("America/New_York").tz_localize(None)
     day, time = local.normalize(), local - local.normalize()
+    trades = pd.DataFrame(dict(price=bars.Close.to_numpy(), time=time))
 
     def last(begin, end):
         inside = (time >= begin) & (time < end)
-        return bars.Close[inside].groupby(day[inside]).last()
+        return trades[inside].groupby(day[inside]).last()
 
     usual, latest, traded, after = last(PREMARKET, cutoff), last(PREMARKET, OPEN), last(OPEN, CLOSE), last(CLOSE, EVENING)
     quote = latest[~latest.index.isin(traded.index)].combine_first(usual)
     days = daily.index.union(quote.index)
     close, paid = daily.Close.reindex(days).ffill(), daily.Dividends.reindex(days).fillna(0)
-    same = np.log(traded.reindex(days) / close).abs() < MISMATCH
-    move = np.log(quote / (close.shift() - paid)).where(same.shift(fill_value=False))
-    return pd.DataFrame(dict(move=move, after=np.log(after / close).where(same))).dropna(how="all")
+    same = np.log(traded.price.reindex(days) / close).abs() < MISMATCH
+    move = np.log(quote.price / (close.shift() - paid)).where(same.shift(fill_value=False))
+    age = ((CUTOFF - quote.time) / pd.Timedelta(minutes=1) - WIDTH[interval]).clip(lower=0).reindex(days).where(move.notna())
+    return pd.DataFrame(dict(move=move, after=np.log(after.price / close).where(same), age=age)).dropna(how="all")
+
+
+def today():
+    """紐約的今天。分時線要指定開始日期；只指定期間長度時，Yahoo 在盤前還不會給當天的資料。"""
+    return pd.Timestamp.now(tz="America/New_York").date()
 
 
 def daily_bars(symbol):
@@ -87,17 +99,18 @@ def yahoo_quotes(symbol):
 
     def moves(interval, spans, cutoff):
         for span in spans:
-            bars = ticker.history(interval=interval, period=span, prepost=True, auto_adjust=False)
+            bars = ticker.history(interval=interval, prepost=True, auto_adjust=False, **span)
             if len(bars):
-                return extended_moves(bars, daily, cutoff)
+                return extended_moves(bars, daily, interval, cutoff)
         return NOTHING
 
-    return moves("5m", ["60d"], CUTOFF), moves("1h", HOURLY_SPANS, HOURLY_CUTOFF)
+    recent = dict(start=today() - timedelta(days=RECENT_DAYS))
+    return moves("5m", [recent], CUTOFF), moves("1h", [dict(period=span) for span in HOURLY_SPANS], HOURLY_CUTOFF)
 
 
 def minute_quotes(symbol):
     """由一分鐘行情換算的報價；每檔只下載一次。"""
-    path = CACHE / "minutes" / f"{_safe_name(symbol)}.parquet"
+    path = CACHE / "minute_quotes" / f"{_safe_name(symbol)}.parquet"
     if not path.exists():
         source = SAME_INDEX.get(symbol, symbol)
         bars, daily, moves = minute_bars(source), daily_bars(source), NOTHING
@@ -105,23 +118,33 @@ def minute_quotes(symbol):
             split = daily["Stock Splits"].where(daily["Stock Splits"] > 0, 1.0)
             later = split[::-1].cumprod()[::-1].shift(-1, fill_value=1.0)  # 之後才分割的倍數
             days = bars.index.tz_convert("America/New_York").tz_localize(None).normalize()
-            moves = extended_moves(bars.assign(Close=bars.Close / later.reindex(days).to_numpy()), daily)
+            moves = extended_moves(bars.assign(Close=bars.Close / later.reindex(days).to_numpy()), daily, "1m")
         path.parent.mkdir(parents=True, exist_ok=True)
         moves.to_parquet(path)
     return pd.read_parquet(path)
 
 
 def premarket_move(symbol):
-    """美股今天最後一筆盤前成交相對前一日收盤的漲跌；還沒有成交或抓不到時是 NaN。"""
+    """美股今天最後一筆盤前成交相對前一日收盤的漲跌；還沒有成交、已經開盤或抓不到時是 NaN。"""
     ticker = yf.Ticker(symbol)
     try:
-        close = ticker.history(period="1d", interval="5m", prepost=True, auto_adjust=False).Close
+        close = ticker.history(start=today(), interval="5m", prepost=True, auto_adjust=False).Close
         about = ticker.history_metadata
-        session = about["currentTradingPeriod"]["pre"]
+        opened = about["regularMarketTime"] >= about["currentTradingPeriod"]["regular"]["start"]
+        return np.nan if opened or close.empty else np.log(close.iloc[-1] / about["regularMarketPrice"])
     except Exception:  # Yahoo 偶爾限流或缺資料；少幾檔不影響推估
         return np.nan
-    traded = close[(close.index >= session["start"]) & (close.index < session["end"])]
-    return np.log(traded.iloc[-1] / about["chartPreviousClose"]) if len(traded) else np.nan
+
+
+def futures_now(day):
+    """台股 day 這天開盤前，大盤與期貨活絡的個股的漲跌；還沒有報價時是空的。"""
+    now = pd.Timestamp.now(tz="Asia/Taipei").tz_localize(None)
+    if now.normalize() != day:
+        return {}
+    moves, since = opening_moves(boards(), now), quotes_for(INDEX).index.max() - ACTIVE
+    names = [INDEX, *(path.stem for path in path_of(INDEX).parent.glob("*.TW*.parquet"))]
+    active = {name: INDEX_FUTURES if name == INDEX else futures_code(name) for name in names if quotes_for(name).index.max() > since}
+    return {name: moves[code] for name, code in active.items() if code in moves}
 
 
 def fetch_quotes(symbol):
@@ -134,7 +157,7 @@ def fetch_quotes(symbol):
 
 
 def path_of(symbol):
-    return CACHE / "quotes" / f"{_safe_name(symbol)}.parquet"
+    return CACHE / "opening_quotes" / f"{_safe_name(symbol)}.parquet"
 
 
 def quotes_for(symbol):

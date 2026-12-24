@@ -46,15 +46,43 @@ def test_extended_moves_start_from_the_official_close():
         "2024-01-05 09:30": 102.0, "2024-01-05 15:59": 104.0,
         "2024-01-08 07:00": 105.0, "2024-01-08 09:20": 106.0,  # 今天還沒開盤：取最新一筆
     })  # fmt: skip
-    moves = quotes.extended_moves(bars, daily({"2024-01-04": 100.0, "2024-01-05": 104.0}, dividend=("2024-01-05", 1.0)))
+    closes = daily({"2024-01-04": 100.0, "2024-01-05": 104.0}, dividend=("2024-01-05", 1.0))
+    moves = quotes.extended_moves(bars, closes, "1m")
     assert moves.index.tolist() == [pd.Timestamp(day) for day in ("2024-01-04", "2024-01-05", "2024-01-08")]
     np.testing.assert_allclose(moves.move, [np.nan, np.log(101 / 99), np.log(106 / 104)])
     np.testing.assert_allclose(moves.after, [np.log(1.03), np.nan, np.nan])
+    np.testing.assert_allclose(moves.age, [np.nan, 0, 0])
+
+
+def test_age_counts_the_minutes_without_trades():
+    prices = {"2024-01-04 15:59": 100.0, "2024-01-05 08:00": 101.0, "2024-01-05 15:59": 100.0}
+    closes = daily({"2024-01-04": 100.0, "2024-01-05": 100.0})
+    ages = {interval: quotes.extended_moves(minutes(prices), closes, interval).age.iloc[0] for interval in quotes.WIDTH}
+    assert ages == {"1m": 74, "5m": 70, "1h": 46}
+
+
+def test_live_premarket_moves_start_from_the_last_regular_close(monkeypatch):
+    start = pd.Timestamp("2024-01-05 09:30", tz="America/New_York")
+
+    class Ticker:
+        def __init__(self, traded):
+            session = dict(regular=dict(start=start))
+            self.history_metadata = dict(currentTradingPeriod=session, regularMarketTime=traded, regularMarketPrice=100.0, chartPreviousClose=90.0)
+
+        def history(self, **_):
+            return minutes({"2024-01-05 08:00": 101.0, "2024-01-05 09:10": 102.0})
+
+    def ask(traded):
+        monkeypatch.setattr(quotes.yf, "Ticker", lambda symbol: Ticker(traded))
+        return quotes.premarket_move("AAPL")
+
+    np.testing.assert_allclose(ask(start - pd.Timedelta(hours=17)), np.log(1.02))
+    assert np.isnan(ask(start + pd.Timedelta(minutes=5)))  # 已經開盤
 
 
 def test_days_of_another_company_are_dropped():
     bars = minutes({f"2024-01-0{day} {time}": 40.0 for day in (4, 5) for time in ("08:00", "15:59", "17:00")})
-    assert quotes.extended_moves(bars, daily({"2024-01-04": 17.0, "2024-01-05": 17.5})).empty
+    assert quotes.extended_moves(bars, daily({"2024-01-04": 17.0, "2024-01-05": 17.5}), "1m").empty
 
 
 def test_minute_history_is_put_on_the_split_basis_and_read_once(tmp_path, monkeypatch):
