@@ -1,7 +1,7 @@
 """預測模型：Kronos 編碼器，加上直接預測分位數與趨勢機率的輸出層。
 
 直接輸出未來 K 線的分位數，不逐根抽樣：訓練目標就是評估指標，也不會累積自迴歸誤差。
-features 版只用數值特徵，從「歷史波動 × 訓練期分位數」基準開始學修正；
+features 版只用數值特徵，從「歷史波動 × 訓練期分位數」平移預期的開盤跳空後開始學修正；
 Kronos 各版本再從訓練好的 features 版開始學修正，兩者的差距就是 Kronos 的貢獻。
 """
 
@@ -15,7 +15,8 @@ from torch.nn.functional import binary_cross_entropy, binary_cross_entropy_with_
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import resolve_path
-from quant_trader.forecast.panel import CONTEXT
+from quant_trader.forecast.features import QUOTES
+from quant_trader.forecast.panel import CONTEXT, TARGETS
 
 MODELS = resolve_path("data/models")
 SOURCE = MODELS / "Kronos"
@@ -87,14 +88,16 @@ def objective(quantiles, chance, y, trend, direction_weight):
 
 
 class Forecaster(nn.Module):
-    def __init__(self, arm, model, base, prior, center, scale, start=None, dropout=0.0, noise=0.0):
+    def __init__(self, arm, model, base, prior, center, scale, opening, quoted, start=None, dropout=0.0, noise=0.0, hide=0.0):
         """base：[市場, 目標, 分位數]；prior：[市場, 趨勢標籤] 訓練期比例；center、scale：特徵標準化。
 
+        opening：相加後等於預期開盤跳空的特徵（1／0）；quoted：來自開盤前報價的特徵（1／0）。
         start：已訓練的 features 版；有提供時以它的預測取代 base 與 prior 作為起點。
         noise：訓練時加在標準化特徵上的雜訊，避免模型死記特徵的精確數值。
+        hide：訓練時遮住報價的樣本比例，讓同一個模型在還沒有報價時也能預測。
         """
         super().__init__()
-        self.arm, self.noise, self.start = arm, noise, start and start.requires_grad_(False)
+        self.arm, self.noise, self.hide, self.start = arm, noise, hide, start and start.requires_grad_(False)
         width = 0
         if arm != "features":
             self.tokenizer, self.backbone = pretrained(model)
@@ -102,8 +105,9 @@ class Forecaster(nn.Module):
             if arm == "scratch":
                 self.backbone.apply(self.backbone._init_weights)
             self.norm = nn.LayerNorm(width)
-        for name, value in dict(base=base, prior=prior, center=center, scale=scale).items():
+        for name, value in dict(base=base, prior=prior, center=center, scale=scale, opening=opening, quoted=quoted).items():
             self.register_buffer(name, torch.as_tensor(value, dtype=torch.float32))
+        self.register_buffer("root", torch.tensor([d**0.5 for d, _ in TARGETS]), persistent=False)
         self.shape = base.shape[1:]
         self.body = nn.Sequential(
             nn.Linear(width + len(center) + len(base), HIDDEN), nn.GELU(), nn.Dropout(dropout),
@@ -134,6 +138,9 @@ class Forecaster(nn.Module):
 
     def forward(self, window, stamp, x, market):
         """x：[視窗, span, 特徵]。回傳分位數 [視窗, span, 目標, 分位數] 與趨勢 logit [視窗, span, 標籤]。"""
+        if self.training:
+            hidden = torch.rand_like(x[..., :1]) < self.hide
+            x = x.masked_fill(hidden & (self.quoted > 0), 0)
         span, raw = x.shape[1], x
         x = ((x - self.center) / self.scale).clamp(-CLIP, CLIP)
         if self.training:
@@ -146,7 +153,8 @@ class Forecaster(nn.Module):
         if self.start:
             quantiles, logits = self.start(window, stamp, raw, market)
         else:
-            quantiles, logits = self.base[market][:, None], torch.logit(self.prior[market])[:, None]
+            gap = (raw @ self.opening)[..., None] / self.root
+            quantiles, logits = self.base[market][:, None] + gap[..., None], torch.logit(self.prior[market])[:, None]
         return quantiles + out[..., :size].unflatten(-1, self.shape), logits + out[..., size:]
 
     def groups(self, lr_head, lr_backbone):
@@ -199,11 +207,16 @@ class Store:
         row_at = np.full(len(self.segment), -1)
         row_at[self.pos] = np.arange(len(self.pos))
         self.on_device = dict(
-            bars=join("bars"), stamps=join("stamps", torch.long), x=join("x"),
+            bars=join("bars"), stamps=join("stamps", torch.long), x=torch.as_tensor(self.x, device=device),
             y=join("y").nan_to_num(), trend=join("trend").nan_to_num(),
             row_at=torch.as_tensor(row_at, device=device), pos=torch.as_tensor(self.pos, device=device),
             market=torch.as_tensor(self.market, device=device), vol=join("vol"),
         )  # fmt: skip
+
+    def hide_quotes(self):
+        """改成還沒有開盤前報價的情況。"""
+        for x in (self.x, self.on_device["x"]):
+            x[:, np.isin(self.columns, QUOTES)] = 0
 
     def before(self, cut, pool="core"):
         """訓練用：標籤在 cut 以前全部到期的樣本。"""

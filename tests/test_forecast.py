@@ -8,6 +8,7 @@ torch = pytest.importorskip("torch")
 
 from helpers import bars, build  # noqa: E402
 from quant_trader.forecast import evaluate, generate, network, panel, train  # noqa: E402
+from quant_trader.forecast.features import OPENING, QUOTES  # noqa: E402
 
 
 def test_targets_are_future_bars_scaled_by_known_volatility():
@@ -84,7 +85,8 @@ def rows(store):
 
 @pytest.fixture
 def stats(store, rows):
-    return (*train.baseline(store, rows), store.x.mean(0), store.x.std(0) + 1e-6)
+    opening, quoted = (np.isin(store.columns, names) for names in (OPENING, QUOTES))
+    return *train.baseline(store, rows, opening), store.x.mean(0), store.x.std(0) + 1e-6, opening, quoted
 
 
 def test_training_rows_expire_before_the_cut(store):
@@ -138,11 +140,35 @@ def test_normalization_ignores_bars_after_context():
     torch.testing.assert_close(first[:, : panel.CONTEXT], second[:, : panel.CONTEXT])
 
 
-def test_untrained_model_equals_baseline(store, rows, stats):
+def test_untrained_model_shifts_the_baseline_by_the_expected_gap(store, rows, stats):
     base, prior, *_ = stats
     quantiles, up = network.Forecaster("features", None, *stats).predict(store, rows)
-    np.testing.assert_allclose(quantiles, base[store.market[rows]], rtol=1e-4, atol=1e-5)
+    gap = store.x[rows][:, np.isin(store.columns, OPENING)].sum(axis=1)
+    days = np.array([d for d, _ in panel.TARGETS])
+    np.testing.assert_allclose(quantiles, base[store.market[rows]] + (gap[:, None] / days**0.5)[..., None], rtol=1e-4, atol=1e-5)
     np.testing.assert_allclose(up, prior[store.market[rows]], rtol=1e-4)
+
+
+def test_losses_start_from_the_historical_volatility_baseline(store, rows):
+    base, prior = train.baseline(store, rows)
+    quantiles, up = train.historical(store, rows).predict(store, rows)
+    np.testing.assert_allclose(quantiles, base[store.market[rows]], rtol=1e-5)
+    np.testing.assert_allclose(up, prior[store.market[rows]], rtol=1e-5)
+
+
+def test_quotes_are_hidden_while_training(store, rows, stats):
+    model = network.Forecaster("features", None, *stats, hide=1.0)
+    torch.nn.init.normal_(model.head.weight, std=0.1)
+    window, stamp, x, market = store.batch(rows[-8:])[0]
+    blind = torch.where(torch.tensor(np.isin(store.columns, QUOTES)), 0, x)
+    assert not torch.equal(x, blind)
+    trained = model.train()(window, stamp, x, market)[0]
+    torch.testing.assert_close(trained, model.eval()(window, stamp, blind, market)[0])
+    assert not torch.allclose(trained, model(window, stamp, x, market)[0])
+    before = model.predict(store, rows)[0]
+    store.hide_quotes()
+    after = model.predict(store, rows)[0]
+    assert store.batch(rows[-8:])[0][2].equal(blind) and not np.allclose(before, after)
 
 
 def test_second_stage_starts_from_the_features_model(store, rows, stats):
@@ -187,7 +213,7 @@ def test_changed_settings_need_a_new_folder(small, store, monkeypatch):
 
 def test_evaluation_ignores_unfinished_targets(small, store, monkeypatch):
     monkeypatch.setattr(evaluate, "REPORTS", train.REPORTS)
-    table, gaps = evaluate.evaluate("small", ["features", "features"], store, 1)
+    table, gaps = evaluate.evaluate("small", ["features", "features"], store, 1, "check")
     row = table.loc[("TW", "features")]
     assert np.isfinite([row["下一根_損失"], row["命中1"]]).all() and 0.5 <= row["一律猜同邊1"] <= 1
 

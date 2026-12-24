@@ -1,6 +1,7 @@
 """各版本在同一批樣本上的 K 線與趨勢預測精準度；每段期間的模型只看過該段之前的資料。
 
     python -m quant_trader.forecast.evaluate features
+    python -m quant_trader.forecast.evaluate features --early             # 還沒有開盤前報價時的成績
     python -m quant_trader.forecast.evaluate features adapted --periods 2022
     python -m quant_trader.forecast.evaluate features generative --periods 2022 --step 10   # 抽樣版本較慢，減少日期
 
@@ -116,12 +117,12 @@ def predictions(run, period, store, rows, name):
     return saved["quantiles"], saved["chance"]
 
 
-def evaluate(period, runs, store, step):
-    """單一期間的指標表，與各版本相對第一個版本的差異。"""
+def evaluate(period, runs, store, step, name):
+    """單一期間的指標表，與各版本相對第一個版本的差異。name：預測存檔的名稱。"""
     dates = CFG["periods"][period]
     base, prior = baseline(store, store.before(dates["train"]))
     rows = store.thin(store.between(*dates["check"]), step)
-    output = {run: predictions(run, period, store, rows, f"check_{step}") for run in runs}
+    output = {run: predictions(run, period, store, rows, name) for run in runs}
     table, gaps = {}, {}
     for m, market in enumerate(MARKETS):
         pick = store.market[rows] == m
@@ -145,12 +146,15 @@ def main():
     parser.add_argument("runs", nargs="+", choices=list(CFG["runs"]))
     parser.add_argument("--periods", nargs="+", choices=list(CFG["periods"]), default=list(CFG["periods"]))
     parser.add_argument("--step", type=int, default=1, help="每幾個日期取一天")
+    parser.add_argument("--early", action="store_true", help="假設還沒有開盤前報價")
     args = parser.parse_args()
     store = load_store("cuda" if torch.cuda.is_available() else "cpu")
-    tables = {}
+    if args.early:
+        store.hide_quotes()
+    name, tables = f"{'early' if args.early else 'check'}_{args.step}", {}
     for period in args.periods:
-        tables[period], gaps = evaluate(period, args.runs, store, args.step)
-        tables[period].to_csv(REPORTS / f"{period}_{args.step}.csv", encoding="utf-8-sig")
+        tables[period], gaps = evaluate(period, args.runs, store, args.step, name)
+        tables[period].to_csv(REPORTS / f"{period}_{name}.csv", encoding="utf-8-sig")
         show(tables[period])
         if len(gaps):
             print(gaps.to_string())

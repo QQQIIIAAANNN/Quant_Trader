@@ -16,6 +16,7 @@ import pandas as pd
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import resolve_path
 from quant_trader.data.market import PRICE_COLUMNS
+from quant_trader.data.quotes import quotes_for
 from quant_trader.data.reports import reports_for
 from quant_trader.data.universe import bars_for, symbols
 from quant_trader.forecast.features import clean, features, market_state
@@ -56,7 +57,7 @@ def prepare(symbol, market, state):
     frame = clean(bars_for(symbol))
     if len(frame) <= CONTEXT + LAST:
         return None
-    x = features(frame, state, market, reports_for(symbol))
+    x = features(frame, state, market, reports_for(symbol), quotes_for(symbol))
     rows, y, end, vol = samples(frame, x)
     return dict(
         symbol=symbol, value=trading_value(frame), columns=x.columns.to_numpy(str),

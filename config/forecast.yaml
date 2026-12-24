@@ -51,6 +51,7 @@ train:                   # 所有版本的預設，runs 可逐項覆寫
   weight_decay: 0.05
   dropout: 0.3           # 輸出層
   noise: 0.2             # 訓練時加在數值特徵上的雜訊
+  hide: 0.5              # 訓練時遮住開盤前報價的樣本比例，讓同一個模型在有無報價時都能用
   direction_weight: 0.2
   pool: wide
   init: null
@@ -65,8 +66,9 @@ runs:
   generative: {arm: generative, lr_backbone: 5.0e-5, epochs: 10}
   adapted: {arm: tuned, init: generative}
   scratch: {arm: scratch, lr_backbone: 2.0e-4}
-  no_overnight: {<<: *numeric, drop: [expected_gap, expected_day]}
+  no_quotes: {<<: *numeric, drop: [quote_gap, quote_day, quote_market, quote_known, quote_own]}
+  no_overnight: {<<: *numeric, drop: [expected_gap, expected_day, quote_gap, quote_day, quote_market, quote_known, quote_own]}
   no_market: {<<: *numeric, drop: [beta, market_corr, rest1, rest5]}
   no_shape: {<<: *numeric, drop: [close_place, upper, lower, gap, body, body_before]}
   no_limits: {<<: *numeric, drop: [limit_room, limit_locked, limit_share]}
-  no_reports: {<<: *numeric, drop: [report_next, report_next_size, report_week, report_week_size, report_today, report_recent]}
+  no_reports: {<<: *numeric, drop: [report_next, report_next_size, report_week, report_week_size, report_month, report_month_size, report_today, report_recent]}

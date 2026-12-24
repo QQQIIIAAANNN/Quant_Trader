@@ -21,7 +21,7 @@ def text(x, y, content, size=12, fill=MUTED, anchor="start", weight=400):
 
 
 def panel(left, title, history, low):
-    """單一期間：損失以訓練前（歷史波動基準）為 100。"""
+    """單一期間：損失以第 0 輪（只用歷史波動推估）為 100。"""
     share = {name: [100 * h[name] / history[0][name] for h in history] for name in LINES}
     last = history[-1]["epoch"]
 
@@ -47,7 +47,7 @@ def draw(histories):
     """histories：每段檢查期的名稱 → 訓練紀錄。"""
     lowest = min(100 * h[name] / rows[0][name] for rows in histories.values() for h in rows for name in LINES)
     low, width = int(lowest), LEFT + len(histories) * (PANEL + GAP) - GAP + RIGHT
-    parts = [text(LEFT, 22, "損失（訓練前的歷史波動基準 = 100）")]
+    parts = [text(LEFT, 22, "損失（只用歷史波動推估 = 100）")]
     for k, (title, history) in enumerate(histories.items()):
         shapes, height = panel(LEFT + k * (PANEL + GAP), title, history, low)
         parts += shapes

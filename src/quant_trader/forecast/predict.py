@@ -1,9 +1,10 @@
 """預測指定股票接下來的 K 線與趨勢。
 
     python -m quant_trader.forecast.predict 2330.TW AAPL
+    python -m quant_trader.forecast.predict 2330.TW --quotes TX=0.8 2330.TW=1.2
 
-起點是最近一個已收盤的交易日，並納入其他市場到執行當下的隔夜走勢，因此越接近開盤越準。台北時間：
-台股在 08:20～09:00（美股已收盤、日韓已開盤），美股在 18:15 到開盤前（亞股已收盤、歐股已開盤）。
+起點是最近一個已收盤的交易日，並納入其他市場到執行當下的隔夜走勢，因此越接近開盤越準。
+美股的盤前價會自動抓取；台股開盤前的漲跌幅（%）要自己填：TX 是台指期，個股是試撮價，都相對前一日收盤。
 """
 
 import argparse
@@ -18,6 +19,7 @@ import yfinance as yf
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.data.market import clean_ohlcv, normalize_ohlcv
+from quant_trader.data.quotes import INDEX, NOTHING, fetch_quotes, is_taiwan
 from quant_trader.data.reports import fetch_reports, next_report
 from quant_trader.forecast.features import clean, features, market_state
 from quant_trader.forecast.network import TAUS
@@ -78,21 +80,44 @@ def report_times(symbol, day):
         return []
 
 
-def inputs(symbol, load):
-    """最近一個收盤日的模型輸入，與換算價格需要的資訊；計算方式和訓練樣本相同。"""
-    market = "TW" if symbol.endswith((".TW", ".TWO")) else "US"
-    following = next_session(market, load(CFG["markets"][market]["calendar"]).close.dropna().index[-1])
-    state = market_state(market, load, following)
+def typed_quotes(pairs):
+    """指令中的「代號=漲跌幅%」，換成對數漲跌。"""
+    moves = {name: np.log1p(float(percent) / 100) for name, percent in (pair.split("=") for pair in pairs)}
+    if any(is_taiwan(name) for name in moves) and "TX" not in moves:
+        raise ValueError("填台股個股的漲跌幅時，也要填台指期，例如 TX=0.8")
+    return {INDEX if name == "TX" else name: move for name, move in moves.items()}
+
+
+def quotes_until(following, symbol, typed, fetch=fetch_quotes):
+    """歷來的開盤前報價，最後一筆是 following 即將開盤的這一次；台股這一次只能由指令填寫。"""
+    if not is_taiwan(symbol):
+        return fetch(symbol)
+    if symbol not in typed:
+        return NOTHING
+    past = fetch(symbol) if symbol == INDEX else NOTHING
+    return pd.concat([past[past.index < following], pd.Series({following: typed[symbol]})])
+
+
+def inputs(symbol, load, quotes):
+    """最近一個收盤日的模型輸入，與換算價格需要的資訊；計算方式和訓練樣本相同。
+
+    load：依代號讀取日 K；quotes：依下一個交易日與代號讀取開盤前報價。
+    """
+    market = "TW" if is_taiwan(symbol) else "US"
+    calendar = CFG["markets"][market]["calendar"]
+    following = next_session(market, load(calendar).close.dropna().index[-1])
+    known = {name: quotes(following, name) for name in (calendar, symbol)}
+    state = market_state(market, load, following, known.get)
     frame = clean(load(symbol))
     frame = frame[frame.index <= state.index[-1]]
     day = frame.index[-1]
     reports = report_times(symbol, day) if market == "US" else []
-    x, window = features(frame, state, market, reports).iloc[-1], frame.iloc[-CONTEXT:]
+    x, window = features(frame, state, market, reports, known[symbol]).iloc[-1], frame.iloc[-CONTEXT:]
     if len(window) < CONTEXT or window.segment.nunique() > 1 or x.isna().any():
         raise ValueError(f"{symbol} 近期連續行情不足 {CONTEXT} 日，無法預測")
     arrays = (window[FIELDS].to_numpy(np.float32), stamps(window.index), x.to_numpy(np.float32)[None], MARKETS.index(market))
-    late = waiting(market, day, following, load)
-    return arrays, dict(symbol=symbol, day=day, close=window.close.iloc[-1], vol=np.exp(x.vol20), waiting=late)
+    late, seen = waiting(market, day, following, load), {n: q[following] for n, q in known.items() if following in q.index}
+    return arrays, dict(symbol=symbol, day=day, close=window.close.iloc[-1], vol=np.exp(x.vol20), waiting=late, quotes=seen)
 
 
 def bars_table(info, quantiles):
@@ -116,15 +141,18 @@ def trend_table(chance):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("symbols", nargs="+", help="Yahoo 代號，例如 2330.TW、6488.TWO、AAPL")
+    parser.add_argument("--quotes", nargs="+", default=[], metavar="代號=漲跌幅", help="開盤前的漲跌幅，單位 %%，例如 TX=0.8 2330.TW=1.2")
     parser.add_argument("--run", default=CFG["live"], help="使用的模型版本")
     args = parser.parse_args()
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     load, device = functools.cache(recent), "cuda" if torch.cuda.is_available() else "cpu"
-    arrays, infos = zip(*(inputs(symbol, load) for symbol in args.symbols))
+    quotes = functools.cache(functools.partial(quotes_until, typed=typed_quotes(args.quotes)))
+    arrays, infos = zip(*(inputs(symbol, load, quotes) for symbol in args.symbols))
     window, stamp, x, market = (torch.as_tensor(np.stack(part), device=device) for part in zip(*arrays))
     quantiles, chance = restore(args.run, LIVE).to(device).infer(window, stamp.long(), x, market)
     for info, q, up in zip(infos, quantiles, chance):
         print(f"\n{info['symbol']}　{info['day']:%Y-%m-%d} 收盤 {info['close']:,.2f}")
+        print("開盤前報價：" + ("、".join(f"{n} {np.expm1(move):+.2%}" for n, move in info["quotes"].items()) or "沒有"))
         if info["waiting"]:
             print(f"這次沒有納入：{'、'.join(info['waiting'])}；除非休市，等它們更新後再預測較準")
         print(bars_table(info, q).to_string())

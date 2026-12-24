@@ -2,6 +2,7 @@
 
 價格與量：波動、動能、跳空、K 線形狀、扣除大盤後的漲跌、距離漲跌停的空間。
 隔夜：其他市場在這段空檔的走勢，依個股過去的反應換算成預期的跳空與漲跌。
+報價：開盤前最後的報價和上述預期的差；還沒有報價時是 0。
 財報：美股的公布日；台股填 0。
 """
 
@@ -10,18 +11,23 @@ import pandas as pd
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.data.market import PRICE_COLUMNS
+from quant_trader.data.quotes import quotes_for
 from quant_trader.data.universe import bars_for
 
 MIN_VOL = 0.005
 MAX_GAP_DAYS = 30
 MAX_JUMP = 0.5  # 單日對數變動超過此值視為資料斷點
 CLIP = 8.0  # 隔夜走勢與個股反應以波動為單位，截斷在此範圍
-MEMORY = 250  # 估計個股反應時，過去資料權重的半衰期（交易日）
-PENALTY = 1.0
+MEMORY = 500  # 估計個股反應時，過去資料權重的半衰期（交易日）
+PENALTY = 0.25
+QUOTE_WEIGHT = 5  # 大盤報價比其他市場可靠，放大後受到的懲罰較小
 MIN_HISTORY = 40
 WEEK = 5
 QUARTER = (40, 30)  # 例行財報：距上一次至少 40 個交易日，且之後 30 個交易日內沒有另一次
+YEAR, SEASON = 364, (7, 28)  # 日曆天：去年同季公布日加 YEAR 推估下一次；落在 SEASON 之間算一個月內會公布
 STATE = ["days_to_next", "index_return"]
+QUOTES = ["quote_gap", "quote_day", "quote_market", "quote_known", "quote_own"]
+OPENING = ["expected_gap", "quote_gap"]  # 相加就是對下次開盤跳空的最佳估計
 
 
 def clean(bars):
@@ -50,21 +56,22 @@ def opening_move(days, following, bars):
     return np.where(np.isnan(opened), previous, opened) - logc.asof(days).to_numpy()
 
 
-def market_state(market, load=bars_for, following=None):
-    """到下個交易日的天數、大盤當日漲跌，與各來源的隔夜走勢（除以近 120 日標準差）。
+def market_state(market, load=bars_for, following=None, quotes=quotes_for):
+    """到下個交易日的天數、大盤當日漲跌，與大盤報價（quote）和其他市場的隔夜走勢。
 
-    load：依代號讀取日 K；following：下一個交易日，省略時取最後一天之後的平日。
+    走勢除以自己近 120 日標準差的平方根；另一半由個股的波動換算，介於同單位報酬與各自標準化之間。
+    load、quotes：依代號讀取日 K 與開盤前報價；following：下一個交易日，省略時取最後一天之後的平日。
     """
     settings = CFG["markets"][market]
     close = load(settings["calendar"]).close.dropna()
     days = close.index
     following = pd.DatetimeIndex([*days[1:], following or days[-1] + pd.offsets.BDay()])
     own = np.log(close).diff()
-    moves = {"own": own}
+    moves = {"quote": quotes(settings["calendar"]).reindex(following).to_numpy(), "own": own}
     moves |= {n: session_move(days, following, load(n).close, settings["close_lag"]) for n in settings["closes"]}
     moves |= {n: opening_move(days, following, load(n)) for n in settings["opens"]}
     moves = pd.DataFrame(moves, index=days)
-    moves = (moves / moves.shift().rolling(120, min_periods=60).std()).clip(-CLIP, CLIP).fillna(0)
+    moves = moves / np.sqrt(moves.shift().rolling(120, min_periods=60).std())
     return pd.DataFrame(dict(days_to_next=(following - days).days, index_return=own), index=days).join(moves)
 
 
@@ -107,13 +114,31 @@ def price_features(frame, state):
     rest = ret - beta * index
     out["beta"], out["market_corr"] = beta, ret.rolling(120).corr(index)
     out |= {f"rest{n}": rest.rolling(n).sum() / (unit * n**0.5) for n in (1, 5)}
-
-    moves = state.drop(columns=STATE).fillna(0).to_numpy()
-    same = frame.segment == frame.segment.shift(-1)
-    for name, move in dict(expected_gap=gap, expected_day=ret).items():
-        realized = (move.shift(-1) / unit).where(same).clip(-CLIP, CLIP)
-        out[name] = reaction(moves, realized.to_numpy())
     return pd.DataFrame(out, index=frame.index)
+
+
+def overnight_features(frame, state, quote, unit):
+    """依其他市場的隔夜走勢預期的跳空與漲跌，以及開盤前報價帶來的修正。
+
+    沒有個股報價時由大盤報價推估；有的時候以個股報價為主，再依它過去的誤差向推估值靠攏。
+    """
+    logc, logo = np.log(frame.close), np.log(frame.open)
+    moves = state.drop(columns=STATE).div(np.sqrt(unit), axis=0).clip(-CLIP, CLIP)
+    others, index = moves.drop(columns="quote").fillna(0).to_numpy(), moves.quote.fillna(0).to_numpy()
+    own = quote.reindex(frame.index + pd.to_timedelta(state.days_to_next, unit="D")).to_numpy() / unit.to_numpy()
+    has_own = np.isfinite(own)
+    known = has_own | moves.quote.notna().to_numpy()
+    same, out = frame.segment == frame.segment.shift(-1), {}
+    for name, move in dict(gap=logo - logc.shift(), day=logc.diff()).items():
+        realized = (move.shift(-1) / unit).where(same).clip(-CLIP, CLIP).to_numpy()
+        expected = reaction(others, realized)
+        inferred = reaction(np.column_stack([others, QUOTE_WEIGHT * index]), realized)
+        ahead = np.where(has_own, own - inferred, 0)
+        corrected = own + reaction(QUOTE_WEIGHT * ahead[:, None], realized - own)
+        out[f"expected_{name}"] = expected
+        out[f"quote_{name}"] = np.where(known, np.where(has_own, corrected, inferred) - expected, 0)
+    out |= dict(quote_market=index, quote_known=known, quote_own=has_own)
+    return pd.DataFrame(out, index=frame.index, dtype=float)
 
 
 def limit_features(frame, market, unit):
@@ -146,7 +171,7 @@ def routine(events):
 
 
 def report_features(accepted, frame, unit):
-    """財報日：下一個交易日或一週內是否公布、過去公布日的平均幅度、是否剛公布。"""
+    """財報日：下一個交易日、一週內或一個月內是否公布、過去公布日的平均幅度、是否剛公布。"""
     ahead = pd.bdate_range(frame.index[-1] + pd.offsets.BDay(), periods=WEEK)
     events, today = reaction_days(accepted, frame.index.append(ahead)), np.arange(len(frame))
     planned = routine(events)
@@ -156,18 +181,26 @@ def report_features(accepted, frame, unit):
     size = pd.Series(move[past], index=past).rolling(8, min_periods=2).mean().reindex(today).ffill()
     size = np.log(size.fillna(2.0).clip(0.3, 15)).to_numpy()
     soon, week = until == 1, (until > 1) & (until <= WEEK)
+    day, near, far = frame.index, *(pd.Timedelta(days=d) for d in SEASON)
+    guess = frame.index[past] + pd.Timedelta(days=YEAR)
+    guess = guess.append(pd.DatetimeIndex(["2200-01-01"]))[np.searchsorted(guess, day + near, side="right")]
+    month = (guess <= day + far) & (since > far.days)
     return pd.DataFrame(
         dict(
             report_next=soon, report_next_size=soon * size, report_week=week, report_week_size=week * size,
+            report_month=month, report_month_size=month * size,
             report_today=since == 0, report_recent=(since > 0) & (since <= WEEK),
         ), index=frame.index, dtype=float,
     )  # fmt: skip
 
 
-def features(frame, state, market, reports):
-    """所有數值輸入；兩個市場的欄位相同。reports：財報受理時間，台股為空。"""
+def features(frame, state, market, reports, quote):
+    """所有數值輸入；兩個市場的欄位相同。reports：財報受理時間，台股為空；quote：個股自己的開盤前報價。"""
     state = state.reindex(frame.index)
     price = price_features(frame, state)
     unit = np.exp(price.vol20)
-    parts = [state[["days_to_next"]], price, limit_features(frame, market, unit), report_features(reports, frame, unit)]
+    parts = [
+        state[["days_to_next"]], price, limit_features(frame, market, unit), report_features(reports, frame, unit),
+        overnight_features(frame, state, quote, unit),
+    ]  # fmt: skip
     return pd.concat(parts, axis=1)

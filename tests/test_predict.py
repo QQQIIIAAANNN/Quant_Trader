@@ -6,8 +6,9 @@ import pytest
 
 pytest.importorskip("torch")
 
-from helpers import bars  # noqa: E402
+from helpers import bars, quoted  # noqa: E402
 from quant_trader.config import FORECAST as CFG  # noqa: E402
+from quant_trader.data.quotes import INDEX  # noqa: E402
 from quant_trader.forecast import panel, predict  # noqa: E402
 from quant_trader.forecast.features import clean, features, market_state  # noqa: E402
 
@@ -27,19 +28,38 @@ def test_live_inputs_equal_the_training_sample(monkeypatch):
             frame.loc[following, ["high", "low", "close", "volume"]] = np.nan
         return frame
 
+    moves = {name: quoted(full[name], first=200) for name in ("AAPL", settings["calendar"])}
     monkeypatch.setattr(predict, "next_session", lambda market, last: following)
     monkeypatch.setattr(predict, "fetch_reports", lambda symbol, since: REPORTS[:3])
     monkeypatch.setattr(predict, "next_report", lambda symbol: REPORTS[3:])
-    (window, stamp, x, market), info = predict.inputs("AAPL", known)
+    (window, stamp, x, market), info = predict.inputs("AAPL", known, lambda _, name: moves[name][:following])
 
     frame = clean(full["AAPL"])
-    whole = features(frame, market_state("US", full.get), "US", REPORTS)
+    whole = features(frame, market_state("US", full.get, quotes=moves.get), "US", REPORTS, moves["AAPL"])
     rows, *_ = panel.samples(frame, whole)
     assert today in rows and info["day"] == frame.index[today] and predict.MARKETS[market] == "US"
-    assert info["waiting"] == []
+    assert info["waiting"] == [] and list(info["quotes"]) == [settings["calendar"], "AAPL"]
+    assert whole.quote_own.iloc[today] == 1
     np.testing.assert_allclose(x[0], whole.iloc[today], rtol=1e-5, atol=1e-6)
     np.testing.assert_array_equal(window, frame[panel.FIELDS].iloc[today + 1 - panel.CONTEXT : today + 1].to_numpy(np.float32))
     np.testing.assert_array_equal(stamp, panel.stamps(frame.index[today + 1 - panel.CONTEXT : today + 1]))
+
+
+def test_taiwan_quotes_come_from_the_command():
+    friday, monday = pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
+    typed = predict.typed_quotes(["TX=0.8", "2330.TW=-1.2"])
+    history = pd.Series([0.01, 0.5], index=[friday, monday])
+
+    def last(symbol):
+        moves = predict.quotes_until(monday, symbol, typed, lambda _: history)
+        return moves.index[-1], moves.iloc[-1], len(moves)
+
+    assert last(INDEX) == (monday, pytest.approx(np.log(1.008)), 2)
+    assert last("2330.TW") == (monday, pytest.approx(np.log(0.988)), 1)
+    assert last("AAPL") == (monday, 0.5, 2)
+    assert predict.quotes_until(monday, "2317.TW", typed, None).empty
+    with pytest.raises(ValueError):
+        predict.typed_quotes(["2330.TW=1.2"])
 
 
 def test_sources_that_have_not_moved_yet_are_listed():

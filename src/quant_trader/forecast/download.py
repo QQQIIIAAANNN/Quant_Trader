@@ -1,4 +1,4 @@
-"""下載訓練資料：行情與美股財報日。可中斷，重跑會接續。
+"""下載訓練資料：行情、開盤前報價與美股財報日。可中斷，重跑會接續。
 
     python -m quant_trader.forecast.download
 """
@@ -11,6 +11,7 @@ from datetime import date
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import load_yaml
 from quant_trader.data.market import fetch_cached
+from quant_trader.data.quotes import futures_codes, update_quotes
 from quant_trader.data.reports import update_reports
 from quant_trader.data.universe import CACHE, END, PATH, START, bars_for, fetch_delisted, patient, symbols
 from quant_trader.forecast.features import clean
@@ -57,6 +58,10 @@ def main():
     companies = leaders("US")
     print("財報日", len(companies), "檔", flush=True)
     each(update_reports, companies)
+    codes = patient(futures_codes)
+    names = [m["calendar"] for m in CFG["markets"].values()] + [s for s in leaders("TW") if s.split(".")[0] in codes] + companies
+    print("開盤前報價", len(names), "檔", flush=True)
+    each(lambda name: patient(update_quotes, name), names)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ CACHE = resolve_path("data/cache")
 START, END = FORECAST["history"], FORECAST["end"]
 FINMIND_URL = "https://api.finmindtrade.com/api/v4/data"
 EXCLUDED = re.compile(r"ETF|ETN|存託|受益|指數|Index|所有證券")
-NOT_COMMON = re.compile(r"ETF|Fund|Trust|Notes|Bond|Warrant|Right|Unit|Preferred|Depositary Share", re.I)
+NOT_COMMON = re.compile(r"\b(ETF|Fund|Trust|Notes|Bonds?|Warrants?|Rights?|Units?|Preferred|Depositary Shares?)\b", re.I)
 LIMIT_MOVE = 0.11  # 台股漲跌幅上限 10%（2015 年前 7%）
 
 
@@ -54,13 +54,13 @@ def build():
         ~us.stock_name.str.contains(NOT_COMMON)
         & ~us.Subsector.isin(["ETF", "Blank Checks"])
         & (us.MarketCap >= 1e9)
-        & us.stock_id.str.fullmatch(r"[A-Z]+(\.[A-Z])?")
+        & us.stock_id.str.fullmatch(r"[A-Z]+([./][A-Z])?")
     ]
     data = dict(
         retrieved=str(date.today()),
         sources=dict(TW="FinMind TaiwanStockInfo、TaiwanStockDelisting", US="FinMind USStockInfo，市值 ≥ 10 億美元"),
         TW=dict(listed=listed, delisted=delisted),
-        US=dict(listed=sorted(us.stock_id.str.replace(".", "-", regex=False).unique())),
+        US=dict(listed=sorted(us.stock_id.str.replace("[./]", "-", regex=True).unique())),
     )
     PATH.write_text(yaml.safe_dump(data, allow_unicode=True, width=120), encoding="utf-8")
 

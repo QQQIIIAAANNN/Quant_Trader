@@ -2111,6 +2111,7 @@ TW:
   - 7867.TW
   - 7869.TWO
   - 7872.TWO
+  - 7874.TW
   - 7889.TWO
   - 7901.TW
   - 8008.TW
@@ -2369,6 +2370,7 @@ US:
   - ABT
   - ACA
   - ACAD
+  - ACC
   - ACCV
   - ACEL
   - ACGL
@@ -2436,16 +2438,13 @@ US:
   - AGX
   - AGYS
   - AHCO
-  - AHG
   - AHL
   - AHR
-  - AIFU
   - AIG
   - AIIR
   - AIMC
   - AIMT
   - AIN
-  - AIP
   - AIR
   - AIRC
   - AIT
@@ -2526,6 +2525,7 @@ US:
   - ANDX
   - ANET
   - ANF
+  - ANGX
   - ANIP
   - ANRO
   - ANT
@@ -2547,6 +2547,7 @@ US:
   - APP
   - APPF
   - APPN
+  - APPS
   - APTI
   - APTV
   - APU
@@ -2623,6 +2624,7 @@ US:
   - AVA
   - AVAH
   - AVAV
+  - AVB
   - AVDL
   - AVDX
   - AVEX
@@ -2632,7 +2634,6 @@ US:
   - AVLR
   - AVNS
   - AVNT
-  - AVO
   - AVPT
   - AVRX
   - AVT
@@ -2710,6 +2711,7 @@ US:
   - BEPC
   - BERY
   - BETA
+  - BFAM
   - BFC
   - BFH
   - BFLY
@@ -2721,6 +2723,7 @@ US:
   - BH
   - BHC
   - BHE
+  - BHF
   - BHGE
   - BHLB
   - BHRB
@@ -2742,6 +2745,7 @@ US:
   - BKI
   - BKNG
   - BKR
+  - BKU
   - BKV
   - BL
   - BLBD
@@ -2791,11 +2795,14 @@ US:
   - BRC
   - BRDG
   - BRFS
+  - BRK-A
+  - BRK-B
   - BRKR
   - BRKS
   - BRO
   - BROS
   - BRP
+  - BRSL
   - BRVE
   - BRX
   - BRZE
@@ -2809,6 +2816,7 @@ US:
   - BTE
   - BTG
   - BTI
+  - BTSG
   - BTU
   - BUD
   - BULL
@@ -2864,6 +2872,7 @@ US:
   - CBSH
   - CBSHP
   - CBT
+  - CBU
   - CBZ
   - CC
   - CCC
@@ -2876,6 +2885,7 @@ US:
   - CCL
   - CCMP
   - CCO
+  - CCS
   - CCU
   - CCZ
   - CDAY
@@ -3020,6 +3030,7 @@ US:
   - COT
   - COTY
   - COUP
+  - COUR
   - CP
   - CPA
   - CPAY
@@ -3079,6 +3090,7 @@ US:
   - CTLT
   - CTOS
   - CTRA
+  - CTRE
   - CTRI
   - CTRP
   - CTS
@@ -3104,6 +3116,7 @@ US:
   - CVSA
   - CVT
   - CVX
+  - CW
   - CWAN
   - CWEN
   - CWK
@@ -3337,7 +3350,6 @@ US:
   - EV
   - EVBG
   - EVCM
-  - EVER
   - EVLV
   - EVOP
   - EVR
@@ -3420,6 +3432,7 @@ US:
   - FLIR
   - FLNC
   - FLNG
+  - FLO
   - FLOC
   - FLR
   - FLS
@@ -3490,6 +3503,7 @@ US:
   - GBDC
   - GBT
   - GBTG
+  - GBX
   - GCMG
   - GCP
   - GCT
@@ -3664,7 +3678,6 @@ US:
   - HP
   - HPE
   - HPQ
-  - HQH
   - HQY
   - HRB
   - HRC
@@ -3696,13 +3709,13 @@ US:
   - HWM
   - HXL
   - HYMC
+  - HZN
   - HZNP
   - HZO
   - I
   - IAA
   - IAC
   - IAG
-  - IAM
   - IART
   - IAS
   - IBA
@@ -3712,6 +3725,7 @@ US:
   - IBN
   - IBOC
   - IBP
+  - IBRX
   - IBTA
   - IBTX
   - ICE
@@ -3731,6 +3745,7 @@ US:
   - IEX
   - IFF
   - IFS
+  - IGIC
   - IGMS
   - IGT
   - IHS
@@ -3803,6 +3818,7 @@ US:
   - ITRN
   - ITT
   - ITW
+  - IVT
   - IVZ
   - J
   - JAG
@@ -3883,6 +3899,7 @@ US:
   - KO
   - KOD
   - KODK
+  - KOS
   - KR
   - KRC
   - KRMN
@@ -3953,7 +3970,6 @@ US:
   - LIND
   - LINE
   - LION
-  - LIS
   - LITE
   - LIVN
   - LKFN
@@ -4016,6 +4032,7 @@ US:
   - LYV
   - M
   - MA
+  - MAA
   - MAAS
   - MAC
   - MAG
@@ -4025,6 +4042,7 @@ US:
   - MANE
   - MANH
   - MANT
+  - MANU
   - MAR
   - MARA
   - MAS
@@ -4215,6 +4233,7 @@ US:
   - NEM
   - NEO
   - NEOG
+  - NESR
   - NET
   - NEU
   - NEWR
@@ -4222,6 +4241,7 @@ US:
   - NEXA
   - NEXT
   - NFG
+  - NFLX
   - NG
   - NGD
   - NGHC
@@ -4306,6 +4326,7 @@ US:
   - NXT
   - NXTM
   - NYAX
+  - NYCB
   - NYT
   - O
   - OAK
@@ -4404,6 +4425,7 @@ US:
   - PAYX
   - PB
   - PBA
+  - PBCT
   - PBF
   - PBH
   - PBI
@@ -4513,6 +4535,7 @@ US:
   - PRI
   - PRIM
   - PRK
+  - PRKS
   - PRLB
   - PRM
   - PRMB
@@ -4606,7 +4629,6 @@ US:
   - RDY
   - RE
   - REAL
-  - REF
   - REG
   - REGN
   - RELY
@@ -4651,6 +4673,7 @@ US:
   - ROAD
   - ROAN
   - ROG
+  - ROIC
   - ROIV
   - ROK
   - ROKU
@@ -4868,6 +4891,7 @@ US:
   - SSMR
   - SSNC
   - SSRM
+  - SSU
   - SSW
   - ST
   - STAA
@@ -4901,6 +4925,7 @@ US:
   - STX
   - STZ
   - SU
+  - SUI
   - SUM
   - SUMO
   - SUNB
@@ -5040,6 +5065,7 @@ US:
   - TRLV
   - TRMB
   - TRMD
+  - TRMK
   - TRN
   - TRNO
   - TRNS
@@ -5096,16 +5122,22 @@ US:
   - TY
   - TYL
   - TYRA
+  - U
   - UA
   - UAA
+  - UAL
   - UBER
   - UBNT
   - UBS
   - UBSH
+  - UBSI
+  - UCB
+  - UCBI
   - UCTT
   - UDR
   - UE
   - UEC
+  - UFCS
   - UFPI
   - UFPT
   - UFS
@@ -5118,21 +5150,32 @@ US:
   - ULS
   - ULTA
   - UMBF
+  - UMC
   - UMH
   - UMPQ
   - UNF
+  - UNFI
+  - UNH
+  - UNIT
   - UNM
   - UNP
   - UNVR
   - UPBD
+  - UPS
   - UPST
   - URBN
   - URGN
+  - URI
   - USAR
   - USB
   - USFD
+  - USLM
+  - USM
   - USPH
+  - UTHR
   - UTI
+  - UTL
+  - UTX
   - UTZ
   - UUUU
   - UVE
@@ -5276,6 +5319,7 @@ US:
   - WM
   - WMB
   - WMG
+  - WMGI
   - WMK
   - WMS
   - WMT
@@ -5300,6 +5344,7 @@ US:
   - WSO
   - WST
   - WT
+  - WTFC
   - WTM
   - WTR
   - WTRG
@@ -5316,6 +5361,7 @@ US:
   - WY
   - WYND
   - WYNN
+  - X
   - XE
   - XEC
   - XEL
@@ -5368,7 +5414,7 @@ US:
   - ZUO
   - ZWS
   - ZYME
-retrieved: '2026-12-22'
+retrieved: '2026-12-23'
 sources:
   TW: FinMind TaiwanStockInfo、TaiwanStockDelisting
   US: FinMind USStockInfo，市值 ≥ 10 億美元

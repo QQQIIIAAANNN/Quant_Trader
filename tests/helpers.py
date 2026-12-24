@@ -1,4 +1,4 @@
-"""測試共用的假行情與假大盤狀態。"""
+"""測試共用的假行情、假報價與假大盤狀態。"""
 
 import numpy as np
 import pandas as pd
@@ -19,14 +19,23 @@ def bars(seed=0, n=N):
 
 
 def state(index, seed=9):
-    """假的大盤狀態，欄位與 market_state 相同。"""
-    names = ["days_to_next", "index_return", "own", "lead"]
-    return pd.DataFrame(np.random.default_rng(seed).normal(0, 1, (len(index), len(names))), index, names)
+    """假的大盤狀態，欄位與 market_state 相同；大盤報價從第 300 天開始才有。"""
+    names = ["index_return", "quote", "own", "lead"]
+    out = pd.DataFrame(np.random.default_rng(seed).normal(0, 0.1, (len(index), len(names))), index, names)
+    out.iloc[:300, names.index("quote")] = np.nan
+    following = index[1:].append(index[-1:] + pd.offsets.BDay())
+    return out.assign(days_to_next=(following - index).days)
 
 
-def build(raw):
+def quoted(raw, first=400):
+    """假的開盤前報價：貼近實際開盤，從第 first 天開始才有。"""
+    gap = np.log(raw.open / raw.close.shift())
+    return (gap + np.random.default_rng(5).normal(0, 0.002, len(raw))).iloc[first:]
+
+
+def build(raw, quote=None):
     """回傳清理後的行情、樣本位置、目標、到期日、波動與輸入表。"""
     frame = clean(raw)
-    x = features(frame, state(raw.index), "US", ["2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z"])
+    x = features(frame, state(raw.index), "US", ["2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z"], quoted(raw) if quote is None else quote)
     rows, y, end, vol = panel.samples(frame, x)
     return frame, rows, y, end, vol, x.astype(np.float32).iloc[rows]

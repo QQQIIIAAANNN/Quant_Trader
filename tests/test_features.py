@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from helpers import bars, build, state
+from helpers import bars, build, quoted, state
 from quant_trader.forecast import features as f
 
 
@@ -15,7 +15,7 @@ def test_inputs_do_not_see_the_future():
     _, rows, *_, x = build(raw)
     changed = raw.copy()
     changed.iloc[400:] *= 1.3
-    _, again, *_, x2 = build(changed)
+    _, again, *_, x2 = build(changed, quoted(raw))
     known = rows[rows < 400]
     assert len(known) > 200 and np.array_equal(known, again[: len(known)])
     np.testing.assert_array_equal(x[: len(known)], x2[: len(known)])
@@ -78,9 +78,47 @@ def test_only_routine_reports_count_as_scheduled():
     assert out.report_next_size.iloc[279] == pytest.approx(np.log(moves.mean().clip(0.3, 15)))
 
 
+def test_next_report_is_guessed_from_the_same_quarter_last_year():
+    frame = f.clean(bars())
+    reports = [f"{frame.index[i]:%Y-%m-%d}T14:00:00Z" for i in (150, 215, 280)]
+    out = f.report_features(reports, frame, pd.Series(0.02, index=frame.index))
+    guess = frame.index[150] + pd.Timedelta(days=364)
+    ahead = pd.Series((guess - frame.index).days, index=frame.index)
+    chosen = out.report_month[out.report_month.eq(1) & (frame.index < guess)]
+    assert ahead[chosen.index].between(8, 28).all() and len(chosen) == 15  # 三週
+
+
+def test_quotes_replace_the_expected_gap_only_when_known():
+    raw = bars()
+    frame, own = f.clean(raw), quoted(raw)
+    unit = pd.Series(0.02, index=frame.index)
+    out = f.overnight_features(frame, state(raw.index), own, unit)
+    assert not out[f.QUOTES].iloc[:300].to_numpy().any()  # 還沒有任何報價
+    assert out.quote_known.iloc[300:].all() and not out.quote_own.iloc[300:399].any() and out.quote_own.iloc[399:-1].all()
+    np.testing.assert_allclose(out[f.OPENING].sum(axis=1).iloc[399:420], own.iloc[:21] / 0.02)  # 紀錄還不夠時直接採用
+    blind = f.overnight_features(frame, state(raw.index).assign(quote=np.nan), own.iloc[:0], unit)
+    pd.testing.assert_series_equal(out.expected_gap, blind.expected_gap)
+    assert not blind[f.QUOTES].to_numpy().any()
+
+
+def test_own_quotes_are_corrected_by_their_past_errors():
+    raw = bars()
+    frame, unit = f.clean(raw), pd.Series(0.02, index=raw.index)
+    gap = np.log(raw.open / raw.close.shift())
+    noise = pd.Series(np.random.default_rng(1).normal(0, 0.01, len(raw)), raw.index)
+    opened = (gap / 0.02).shift(-1).iloc[300:-1]
+
+    def guess(quote):
+        return f.overnight_features(frame, state(raw.index), quote.iloc[100:], unit)[f.OPENING].sum(axis=1).iloc[300:-1]
+
+    np.testing.assert_allclose(guess(gap), opened, atol=1e-9)  # 一向準確的報價不修正
+    raw_error = ((gap + noise) / 0.02).shift(-1).iloc[300:-1] - opened
+    assert (guess(gap + noise) - opened).std() < 0.9 * raw_error.std()
+
+
 def test_markets_share_the_same_columns():
     raw = bars()
     frame, known = f.clean(raw), state(raw.index)
-    taiwan = f.features(frame, known, "TW", [])
-    america = f.features(frame, known, "US", ["2010-10-20T21:00:00Z"])
+    taiwan = f.features(frame, known, "TW", [], quoted(raw))
+    america = f.features(frame, known, "US", ["2010-10-20T21:00:00Z"], quoted(raw).iloc[:0])
     assert taiwan.columns.equals(america.columns) and taiwan.iloc[-1].notna().all() and america.iloc[-1].notna().all()
