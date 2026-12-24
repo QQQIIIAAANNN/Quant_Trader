@@ -85,10 +85,9 @@ def quotes(index, value=8.0):
 
 
 def test_unfinished_session_keeps_only_its_open(monkeypatch):
-    now = pd.Timestamp.now(tz="America/New_York")
-    start = now - pd.Timedelta(hours=1)
-    days = pd.DatetimeIndex([start.normalize() - pd.Timedelta(days=1), start.normalize()])
-    yahoo(monkeypatch, start, now + pd.Timedelta(hours=1), quotes(days), quotes(days))
+    start = pd.Timestamp.now(tz="America/New_York").normalize()
+    days = pd.DatetimeIndex([start - pd.Timedelta(days=1), start])
+    yahoo(monkeypatch, start, start.replace(hour=23, minute=59, second=59), quotes(days), quotes(days))
     frame = predict.recent("AAPL")
     assert frame.open.tolist() == [8, 8] and frame.close.isna().tolist() == [False, True]
 
