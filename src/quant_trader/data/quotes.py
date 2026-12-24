@@ -3,11 +3,11 @@
 move：開盤前的報價，索引是即將開盤的交易日；after：盤後最後一筆，索引是剛收盤的交易日。
 age：美股報價的最後一筆成交距 09:15 幾分鐘，越久越不可靠；台股留空。
 台股：08:45 開盤的期貨。大盤用台指期；個股只採用成交活絡的個股期貨，冷門的第一筆成交常在現股開盤之後，等於偷看答案。
-美股：美東 09:15 以前最後一筆盤前成交。近 60 天取自 Yahoo 五分鐘線，2016 年起取自一分鐘行情，其餘以 Yahoo 小時線補上。
+美股：美東 09:15 以前最後一筆盤前成交。近 60 個交易日取自 Yahoo 五分鐘線，2016 年起取自一分鐘行情，其餘以 Yahoo 小時線補上。
 """
 
 import functools
-from datetime import date, timedelta
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -27,7 +27,6 @@ PREMARKET, CUTOFF, OPEN, CLOSE, EVENING = (pd.Timedelta(hours=h) for h in (4, 9.
 HOURLY_CUTOFF = pd.Timedelta(hours=9)
 WIDTH = {"1m": 1, "5m": 5, "1h": 29}  # 每根涵蓋幾分鐘；小時線標示 08:00 的盤前棒，事後查詢時實際收在 08:29
 HOURLY_SPANS = ["730d", "2y"]  # 前者是交易日，將近三年；上市兩到三年的股票會被拒絕，改抓後者
-RECENT_DAYS = 59  # Yahoo 五分鐘線只保留 60 天
 MISMATCH = 0.03  # 分時線與日線的收盤差超過此值，代表那段期間的代號屬於別家公司
 
 
@@ -83,7 +82,7 @@ def extended_moves(bars, daily, interval, cutoff=CUTOFF):
 
 
 def today():
-    """紐約的今天。分時線要指定開始日期；只指定期間長度時，Yahoo 在盤前還不會給當天的資料。"""
+    """紐約的今天。當天的分時線要指定開始日期；只指定期間長度時，Yahoo 在盤前還不會給。"""
     return pd.Timestamp.now(tz="America/New_York").date()
 
 
@@ -94,18 +93,20 @@ def daily_bars(symbol):
 
 
 def yahoo_quotes(symbol):
-    """近 60 天的五分鐘線，與將近三年的小時線。"""
+    """近 60 個交易日的五分鐘線，與將近三年的小時線。"""
     ticker, daily = yf.Ticker(symbol), daily_bars(symbol)
 
-    def moves(interval, spans, cutoff):
-        for span in spans:
-            bars = ticker.history(interval=interval, prepost=True, auto_adjust=False, **span)
-            if len(bars):
-                return extended_moves(bars, daily, interval, cutoff)
-        return NOTHING
+    def history(**span):
+        return ticker.history(prepost=True, auto_adjust=False, **span)
 
-    recent = dict(start=today() - timedelta(days=RECENT_DAYS))
-    return moves("5m", [recent], CUTOFF), moves("1h", [dict(period=span) for span in HOURLY_SPANS], HOURLY_CUTOFF)
+    def moves(bars, interval, cutoff):
+        return extended_moves(bars, daily, interval, cutoff) if len(bars) else NOTHING
+
+    recent, live = history(interval="5m", period="60d"), history(interval="5m", start=today())
+    if len(live):
+        recent = pd.concat([recent[recent.index < live.index[0]], live])
+    rough = next(filter(len, (history(interval="1h", period=span) for span in HOURLY_SPANS)), NOTHING)
+    return moves(recent, "5m", CUTOFF), moves(rough, "1h", HOURLY_CUTOFF)
 
 
 def minute_quotes(symbol):

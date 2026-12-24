@@ -61,6 +61,24 @@ def test_age_counts_the_minutes_without_trades():
     assert ages == {"1m": 74, "5m": 70, "1h": 46}
 
 
+def test_todays_premarket_trades_are_added_to_the_recent_bars(monkeypatch):
+    past = minutes({"2024-01-04 15:59": 100.0, "2024-01-05 09:10": 101.0, "2024-01-05 15:59": 100.0, "2024-01-08 04:00": 90.0})
+    live = minutes({"2024-01-08 04:00": 102.0, "2024-01-08 08:00": 103.0})
+
+    class Ticker:
+        def __init__(self, symbol):
+            self.symbol = symbol
+
+        def history(self, interval, period=None, **_):
+            return past.iloc[:0] if interval == "1h" else past if period else live
+
+    monkeypatch.setattr(quotes.yf, "Ticker", Ticker)
+    monkeypatch.setattr(quotes, "daily_bars", lambda symbol: daily({"2024-01-04": 100.0, "2024-01-05": 100.0}))
+    recent, rough = quotes.yahoo_quotes("AAPL")
+    np.testing.assert_allclose(recent.move.dropna(), np.log([1.01, 1.03]))
+    assert rough.empty
+
+
 def test_live_premarket_moves_start_from_the_last_regular_close(monkeypatch):
     start = pd.Timestamp("2024-01-05 09:30", tz="America/New_York")
 
