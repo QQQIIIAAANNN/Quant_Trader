@@ -48,10 +48,10 @@ def test_live_inputs_equal_the_training_sample(monkeypatch):
 def test_taiwan_quotes_come_from_the_command():
     friday, monday = pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
     typed = predict.typed_quotes(["TX=0.8", "2330.TW=-1.2"])
-    history = pd.Series([0.01, 0.5], index=[friday, monday])
+    history = pd.DataFrame(dict(move=[0.01, 0.5], after=np.nan), [friday, monday])
 
     def last(symbol):
-        moves = predict.quotes_until(monday, symbol, typed, lambda _: history)
+        moves = predict.quotes_until(monday, symbol, typed, lambda _: history).move
         return moves.index[-1], moves.iloc[-1], len(moves)
 
     assert last(INDEX) == (monday, pytest.approx(np.log(1.008)), 2)

@@ -26,27 +26,62 @@ def test_quiet_futures_are_ignored():
     assert quotes.futures_moves(rows).empty
 
 
-def test_premarket_move_starts_from_the_previous_close_without_the_dividend():
-    prices = {
-        "2024-01-04 15:30": 100.0, "2024-01-04 17:00": 130.0,  # 盤後不算收盤
-        "2024-01-05 04:00": 90.0, "2024-01-05 08:00": 101.0, "2024-01-05 09:00": 150.0,  # 09:00 以後不採用
-        "2024-01-05 09:30": 102.0, "2024-01-05 15:30": 104.0,
-        "2024-01-08 07:00": 103.0,  # 今天還沒開盤
-    }  # fmt: skip
+def minutes(prices):
     index = pd.DatetimeIndex(list(prices), tz="America/New_York")
-    hours = pd.DataFrame(dict(Close=list(prices.values()), Dividends=0.0), index=index)
-    hours.loc["2024-01-05 04:00", "Dividends"] = 1.0
-    moves = quotes.premarket_moves(hours)
-    assert moves.index.tolist() == [pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")]
-    np.testing.assert_allclose(moves, [np.log(101 / 99), np.log(103 / 104)])
+    return pd.DataFrame(dict(Close=list(prices.values())), index=index, dtype=float)
 
 
-def test_update_keeps_quotes_the_source_has_dropped(tmp_path, monkeypatch):
+def daily(closes, **events):
+    index = pd.DatetimeIndex(list(closes))
+    frame = pd.DataFrame({"Close": list(closes.values()), "Dividends": 0.0, "Stock Splits": 0.0}, index=index)
+    for name, (day, value) in events.items():
+        frame.loc[day, {"dividend": "Dividends", "split": "Stock Splits"}[name]] = value
+    return frame
+
+
+def test_extended_moves_start_from_the_official_close():
+    bars = minutes({
+        "2024-01-04 15:59": 99.9, "2024-01-04 16:00": 100.0, "2024-01-04 19:30": 103.0, "2024-01-04 20:00": 500.0,
+        "2024-01-05 04:00": 90.0, "2024-01-05 09:14": 101.0, "2024-01-05 09:15": 150.0,  # 09:15 以後不採用
+        "2024-01-05 09:30": 102.0, "2024-01-05 15:59": 104.0,
+        "2024-01-08 07:00": 105.0, "2024-01-08 09:20": 106.0,  # 今天還沒開盤：取最新一筆
+    })  # fmt: skip
+    moves = quotes.extended_moves(bars, daily({"2024-01-04": 100.0, "2024-01-05": 104.0}, dividend=("2024-01-05", 1.0)))
+    assert moves.index.tolist() == [pd.Timestamp(day) for day in ("2024-01-04", "2024-01-05", "2024-01-08")]
+    np.testing.assert_allclose(moves.move, [np.nan, np.log(101 / 99), np.log(106 / 104)])
+    np.testing.assert_allclose(moves.after, [np.log(1.03), np.nan, np.nan])
+
+
+def test_days_of_another_company_are_dropped():
+    bars = minutes({f"2024-01-0{day} {time}": 40.0 for day in (4, 5) for time in ("08:00", "15:59", "17:00")})
+    assert quotes.extended_moves(bars, daily({"2024-01-04": 17.0, "2024-01-05": 17.5})).empty
+
+
+def test_minute_history_is_put_on_the_split_basis_and_read_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(quotes, "CACHE", tmp_path)
+    bars = minutes({"2024-01-04 15:59": 400.0, "2024-01-04 18:00": 404.0, "2024-01-05 08:00": 102.0, "2024-01-05 15:59": 103.0})
+    monkeypatch.setattr(quotes, "minute_bars", lambda symbol: bars)
+    monkeypatch.setattr(quotes, "daily_bars", lambda symbol: daily({"2024-01-04": 100.0, "2024-01-05": 103.0}, split=("2024-01-05", 4.0)))
+    first = quotes.minute_quotes("AAPL")
+    np.testing.assert_allclose(first.after.iloc[0], np.log(1.01))
+    np.testing.assert_allclose(first.move.iloc[1], np.log(1.02))
+    monkeypatch.setattr(quotes, "minute_bars", None)
+    pd.testing.assert_frame_equal(quotes.minute_quotes("AAPL"), first)
+
+
+def test_better_sources_win_and_old_quotes_are_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(quotes, "CACHE", tmp_path)
     monkeypatch.setattr(quotes, "END", pd.Timestamp("2100-01-01").date())  # 永遠當作需要更新
-    old, new = (pd.Series(v, index=pd.DatetimeIndex(d)) for v, d in (([0.1, 0.2], ["2024-01-04", "2024-01-05"]), ([0.3], ["2024-01-05"])))
-    for moves in (old, new):
-        monkeypatch.setattr(quotes, "fetch_quotes", lambda symbol: moves)
-        quotes.update_quotes("AAPL")
-    assert quotes.quotes_for("AAPL").tolist() == [0.1, 0.3]
+    days = pd.date_range("2024-01-01", periods=5)
+
+    def table(value, first, last):
+        return pd.DataFrame(dict(move=value, after=value), index=days[first:last])
+
+    monkeypatch.setattr(quotes, "minute_quotes", lambda symbol: table(1.0, 0, 2))
+    monkeypatch.setattr(quotes, "yahoo_quotes", lambda symbol: (table(2.0, 3, 4), table(3.0, 0, 5)))
+    quotes.update_quotes("AAPL")
+    assert quotes.quotes_for("AAPL").move.tolist() == [1, 1, 3, 2, 3]
+    monkeypatch.setattr(quotes, "yahoo_quotes", lambda symbol: (table(4.0, 4, 5), quotes.NOTHING))
+    quotes.update_quotes("AAPL")
+    assert quotes.quotes_for("AAPL").after.tolist() == [1, 1, 3, 2, 4]
     assert quotes.quotes_for("MSFT").empty

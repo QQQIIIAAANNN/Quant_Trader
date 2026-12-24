@@ -89,19 +89,19 @@ def typed_quotes(pairs):
 
 
 def quotes_until(following, symbol, typed, fetch=fetch_quotes):
-    """歷來的開盤前報價，最後一筆是 following 即將開盤的這一次；台股這一次只能由指令填寫。"""
+    """歷來的報價，最後一筆是 following 即將開盤的這一次；台股這一次只能由指令填寫。"""
     if not is_taiwan(symbol):
         return fetch(symbol)
     if symbol not in typed:
         return NOTHING
     past = fetch(symbol) if symbol == INDEX else NOTHING
-    return pd.concat([past[past.index < following], pd.Series({following: typed[symbol]})])
+    return pd.concat([past[past.index < following], pd.DataFrame(dict(move=typed[symbol], after=np.nan), [following])])
 
 
 def inputs(symbol, load, quotes):
     """最近一個收盤日的模型輸入，與換算價格需要的資訊；計算方式和訓練樣本相同。
 
-    load：依代號讀取日 K；quotes：依下一個交易日與代號讀取開盤前報價。
+    load：依代號讀取日 K；quotes：依下一個交易日與代號讀取報價。
     """
     market = "TW" if is_taiwan(symbol) else "US"
     calendar = CFG["markets"][market]["calendar"]
@@ -116,7 +116,8 @@ def inputs(symbol, load, quotes):
     if len(window) < CONTEXT or window.segment.nunique() > 1 or x.isna().any():
         raise ValueError(f"{symbol} 近期連續行情不足 {CONTEXT} 日，無法預測")
     arrays = (window[FIELDS].to_numpy(np.float32), stamps(window.index), x.to_numpy(np.float32)[None], MARKETS.index(market))
-    late, seen = waiting(market, day, following, load), {n: q[following] for n, q in known.items() if following in q.index}
+    late, seen = waiting(market, day, following, load), {n: q.move.get(following, np.nan) for n, q in known.items()}
+    seen = {n: move for n, move in seen.items() if np.isfinite(move)}
     return arrays, dict(symbol=symbol, day=day, close=window.close.iloc[-1], vol=np.exp(x.vol20), waiting=late, quotes=seen)
 
 

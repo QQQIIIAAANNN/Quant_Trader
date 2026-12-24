@@ -1,4 +1,4 @@
-"""下載訓練資料：行情、開盤前報價與美股財報日。可中斷，重跑會接續。
+"""下載訓練資料：行情、報價與美股財報日。可中斷，重跑會接續。
 
     python -m quant_trader.forecast.download
 """
@@ -60,7 +60,7 @@ def main():
     each(update_reports, companies)
     codes = patient(futures_codes)
     names = [m["calendar"] for m in CFG["markets"].values()] + [s for s in leaders("TW") if s.split(".")[0] in codes] + companies
-    print("開盤前報價", len(names), "檔", flush=True)
+    print("報價", len(names), "檔", flush=True)
     each(lambda name: patient(update_quotes, name), names)
 
 

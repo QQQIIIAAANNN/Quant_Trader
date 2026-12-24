@@ -22,7 +22,7 @@ python -m quant_trader.forecast.predict 2330.TW AAPL
 
 越接近開盤越準，開盤前的報價最有幫助（台北時間）：
 
-- **美股**：開盤前半小時執行最準，夏令 21:00～21:30、冬令 22:00～22:30。盤前價會自動抓取。
+- **美股**：開盤前 15 分鐘執行最準，夏令 21:15～21:30、冬令 22:15～22:30。盤前與盤後價會自動抓取。
 - **台股**：08:45～09:00，自己填台指期與個股試撮的漲跌幅（%），`TX` 是台指期：
 
 ```bash
@@ -41,7 +41,7 @@ python -m quant_trader.forecast.evaluate features
 python -m quant_trader.forecast.chart features
 ```
 
-- `download`：行情、開盤前報價與美股財報日，可中斷，重跑會接續。已下市的台股與期貨來自 FinMind，設定環境變數 `FINMIND_TOKEN` 會快很多。
+- `download`：行情、報價與美股財報日，可中斷，重跑會接續。第一次會另外讀取約 2.4 GB 的美股分鐘行情。已下市的台股與期貨來自 FinMind，設定環境變數 `FINMIND_TOKEN` 會快很多。
 - `panel`：整理成訓練樣本。
 - `train`：每段期間各訓練一次；`--periods live` 只更新預測指令用的模型。
 - `evaluate`：各段期間的精準度；加 `--early` 是還沒有開盤前報價時的成績。
