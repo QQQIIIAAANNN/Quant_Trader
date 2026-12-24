@@ -109,12 +109,24 @@ def test_own_quotes_are_corrected_by_their_past_errors():
     opened = (gap / 0.02).shift(-1).iloc[300:-1]
 
     def guess(move):
-        quotes = pd.DataFrame(dict(move=move, after=np.nan)).iloc[100:]
+        quotes = pd.DataFrame(dict(move=move, after=np.nan, peer=np.nan)).iloc[100:]
         return f.overnight_features(frame, state(raw.index), quotes, unit)[f.OPENING].sum(axis=1).iloc[300:-1]
 
     np.testing.assert_allclose(guess(gap), opened, atol=1e-9)  # 一向準確的報價不修正
     raw_error = ((gap + noise) / 0.02).shift(-1).iloc[300:-1] - opened
     assert (guess(gap + noise) - opened).std() < 0.9 * raw_error.std()
+
+
+def test_other_stocks_sharpen_the_gap_without_own_quotes():
+    raw = bars()
+    frame, unit = f.clean(raw), pd.Series(0.02, index=raw.index)
+    opened = (np.log(raw.open / raw.close.shift()) / 0.02).shift(-1).iloc[300:-1]
+
+    def miss(quotes):
+        return (f.overnight_features(frame, state(raw.index), quotes, unit)[f.OPENING].sum(axis=1).iloc[300:-1] - opened).std()
+
+    known = quoted(raw, first=100).assign(move=np.nan, after=np.nan)
+    assert miss(known) < 0.8 * miss(known.iloc[:0])
 
 
 def test_after_hours_trades_sharpen_the_expected_gap():

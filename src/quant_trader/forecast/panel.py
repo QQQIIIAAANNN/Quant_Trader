@@ -20,6 +20,7 @@ from quant_trader.data.quotes import quotes_for
 from quant_trader.data.reports import reports_for
 from quant_trader.data.universe import bars_for, symbols
 from quant_trader.forecast.features import clean, features, market_state
+from quant_trader.forecast.peers import peer_moves
 
 OUT = resolve_path("data/forecast")
 CONTEXT, BARS, HORIZONS = CFG["context"], CFG["bars"], CFG["horizons"]
@@ -52,12 +53,24 @@ def stamps(index):
     return np.stack([index.minute, index.hour, index.day_of_week, index.day, index.month], axis=1).astype(np.int8)
 
 
-def prepare(symbol, market, state):
-    """單一股票的行情與樣本；與其他股票無關，可平行處理。"""
+def opening_gap(symbol):
+    """每天開盤相對前一個收盤的漲跌；跨段的不算。"""
+    frame = clean(bars_for(symbol))
+    return (np.log(frame.open) - np.log(frame.close.shift())).where(frame.segment == frame.segment.shift())
+
+
+def gaps_path(market):
+    """各股歷來的開盤跳空，預測時用來推估當天的共同因子。"""
+    return OUT / f"{market}_gaps.parquet"
+
+
+def prepare(symbol, peer, market, state):
+    """單一股票的行情與樣本；peer 是其他股票報價推估的跳空，其餘與其他股票無關，可平行處理。"""
     frame = clean(bars_for(symbol))
     if len(frame) <= CONTEXT + LAST:
         return None
-    x = features(frame, state, market, reports_for(symbol), quotes_for(symbol))
+    quotes = quotes_for(symbol).join(peer.rename("peer"), how="outer")
+    x = features(frame, state, market, reports_for(symbol), quotes)
     rows, y, end, vol = samples(frame, x)
     return dict(
         symbol=symbol, value=trading_value(frame), columns=x.columns.to_numpy(str),
@@ -86,8 +99,14 @@ def trend_labels(y, vol, day, core):
 
 def build(market):
     settings, state = CFG["markets"][market], market_state(market)
+    OUT.mkdir(parents=True, exist_ok=True)
+    names = [*symbols(market), settings["calendar"]]
     with ProcessPoolExecutor(WORKERS) as pool:
-        stocks = [s for s in pool.map(partial(prepare, market=market, state=state), symbols(market), chunksize=20) if s]
+        gaps = pd.DataFrame(dict(zip(names, pool.map(opening_gap, names, chunksize=20))), state.index, dtype=np.float32)
+        gaps.to_parquet(gaps_path(market))
+        peers = peer_moves(gaps, pd.DataFrame({name: quotes_for(name).move for name in names}))
+        job = partial(prepare, market=market, state=state)
+        stocks = [s for s in pool.map(job, names[:-1], (peers[name] for name in names), chunksize=20) if s]
     rank = liquidity_rank({s["symbol"]: s["value"] for s in stocks}, state.index)
     parts, bars, times, segments, names, offset, break_id = [], [], [], [], [], 0, 0
     for s in stocks:
@@ -104,7 +123,6 @@ def build(market):
         offset, break_id = offset + len(s["bars"]), segments[-1][-1] + 1
     pos, code, position, day, end, vol, y, x = (np.concatenate(p) for p in zip(*parts))
     core = position <= settings["top"]
-    OUT.mkdir(parents=True, exist_ok=True)
     np.savez(
         OUT / f"{market}.npz", bars=np.concatenate(bars), stamps=np.concatenate(times), segment=np.concatenate(segments),
         symbols=np.array(names), columns=stocks[0]["columns"], pos=pos, code=code, core=core, vol=vol, y=y, x=x,

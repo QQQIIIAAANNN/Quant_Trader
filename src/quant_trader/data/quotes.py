@@ -111,6 +111,19 @@ def minute_quotes(symbol):
     return pd.read_parquet(path)
 
 
+def premarket_move(symbol):
+    """美股今天最後一筆盤前成交相對前一日收盤的漲跌；還沒有成交或抓不到時是 NaN。"""
+    ticker = yf.Ticker(symbol)
+    try:
+        close = ticker.history(period="1d", interval="5m", prepost=True, auto_adjust=False).Close
+        about = ticker.history_metadata
+        session = about["currentTradingPeriod"]["pre"]
+    except Exception:  # Yahoo 偶爾限流或缺資料；少幾檔不影響推估
+        return np.nan
+    traded = close[(close.index >= session["start"]) & (close.index < session["end"])]
+    return np.log(traded.iloc[-1] / about["chartPreviousClose"]) if len(traded) else np.nan
+
+
 def fetch_quotes(symbol):
     """歷來的報價：新抓的加上先前存下的；台股只有設有期貨的才有來源。"""
     if is_taiwan(symbol):

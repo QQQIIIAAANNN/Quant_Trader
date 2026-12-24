@@ -120,26 +120,28 @@ def price_features(frame, state):
 def overnight_features(frame, state, quotes, unit):
     """依其他市場的隔夜走勢與自己的盤後價預期的跳空與漲跌，以及開盤前報價帶來的修正。
 
-    沒有個股報價時由大盤報價推估；有的時候以個股報價為主，再依它過去的誤差向推估值靠攏。
+    沒有個股報價時由大盤與其他股票的報價推估；有的時候以個股報價為主，再依它過去的誤差向推估值靠攏。
     """
     logc, logo = np.log(frame.close), np.log(frame.open)
+    following = frame.index + pd.to_timedelta(state.days_to_next, unit="D")
+    own, peer = (quotes[name].reindex(following).to_numpy() / unit.to_numpy() for name in ("move", "peer"))
     moves = state.drop(columns=STATE).div(np.sqrt(unit), axis=0).clip(-CLIP, CLIP)
     after = (quotes.after.reindex(frame.index) / unit).clip(-CLIP, CLIP)
-    others = np.column_stack([moves.drop(columns="quote"), QUOTE_WEIGHT * after])
-    others, index = np.nan_to_num(others), moves.quote.fillna(0).to_numpy()
-    own = quotes.move.reindex(frame.index + pd.to_timedelta(state.days_to_next, unit="D")).to_numpy() / unit.to_numpy()
+    others = np.nan_to_num(np.column_stack([moves.drop(columns="quote"), QUOTE_WEIGHT * after]))
+    quoted = np.column_stack([moves.quote, peer.clip(-CLIP, CLIP)])
     has_own = np.isfinite(own)
-    known = has_own | moves.quote.notna().to_numpy()
+    known = has_own | np.isfinite(quoted).any(axis=1)
+    quoted = np.nan_to_num(quoted)
     same, out = frame.segment == frame.segment.shift(-1), {}
     for name, move in dict(gap=logo - logc.shift(), day=logc.diff()).items():
         realized = (move.shift(-1) / unit).where(same).clip(-CLIP, CLIP).to_numpy()
         expected = reaction(others, realized)
-        inferred = reaction(np.column_stack([others, QUOTE_WEIGHT * index]), realized)
+        inferred = reaction(np.column_stack([others, QUOTE_WEIGHT * quoted]), realized)
         ahead = np.where(has_own, own - inferred, 0)
         corrected = own + reaction(QUOTE_WEIGHT * ahead[:, None], realized - own)
         out[f"expected_{name}"] = expected
         out[f"quote_{name}"] = np.where(known, np.where(has_own, corrected, inferred) - expected, 0)
-    out |= dict(quote_market=index, quote_known=known, quote_own=has_own)
+    out |= dict(quote_market=quoted[:, 0], quote_known=known, quote_own=has_own)
     return pd.DataFrame(out, index=frame.index, dtype=float)
 
 
@@ -197,7 +199,10 @@ def report_features(accepted, frame, unit):
 
 
 def features(frame, state, market, reports, quotes):
-    """所有數值輸入；兩個市場的欄位相同。reports：財報受理時間，台股為空；quotes：個股自己的報價與盤後價。"""
+    """所有數值輸入；兩個市場的欄位相同。
+
+    reports：財報受理時間，台股為空；quotes：自己的報價（move）、盤後價（after）與其他股票報價推估的跳空（peer）。
+    """
     state = state.reindex(frame.index)
     price = price_features(frame, state)
     unit = np.exp(price.vol20)

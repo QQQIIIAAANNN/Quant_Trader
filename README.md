@@ -26,8 +26,10 @@ python -m quant_trader.forecast.predict 2330.TW AAPL
 - **台股**：08:45～09:00，自己填台指期與個股試撮的漲跌幅（%），`TX` 是台指期：
 
 ```bash
-python -m quant_trader.forecast.predict 2330.TW 2317.TW --quotes TX=0.8 2330.TW=1.2
+python -m quant_trader.forecast.predict 2330.TW 2317.TW --quotes TX=0.8 2330.TW=1.2 2454.TW=0.9
 ```
+
+不預測的股票也可以填：同類股常一起跳空，填得越多，沒填的股票也越準。
 
 沒有報價也能預測：台股 08:20 以後，美股 18:15 以後，其他市場的走勢已經齊全。
 

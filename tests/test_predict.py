@@ -11,6 +11,7 @@ from quant_trader.config import FORECAST as CFG  # noqa: E402
 from quant_trader.data.quotes import INDEX  # noqa: E402
 from quant_trader.forecast import panel, predict  # noqa: E402
 from quant_trader.forecast.features import clean, features, market_state  # noqa: E402
+from quant_trader.forecast.peers import peer_moves  # noqa: E402
 
 REPORTS = ["2010-07-20T21:00:00Z", "2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z", "2011-07-18T21:00:00Z"]
 
@@ -29,10 +30,13 @@ def test_live_inputs_equal_the_training_sample(monkeypatch):
         return frame
 
     moves = {name: quoted(full[name], first=200) for name in ("AAPL", settings["calendar"])}
+    peers = moves["AAPL"][["peer"]].set_axis(["AAPL"], axis=1)
     monkeypatch.setattr(predict, "next_session", lambda market, last: following)
     monkeypatch.setattr(predict, "fetch_reports", lambda symbol, since: REPORTS[:3])
     monkeypatch.setattr(predict, "next_report", lambda symbol: REPORTS[3:])
-    (window, stamp, x, market), info = predict.inputs("AAPL", known, lambda _, name: moves[name][:following])
+    (window, stamp, x, market), info = predict.inputs(
+        "AAPL", known, lambda _, name: moves[name][:following].drop(columns="peer"), lambda *_: peers[:following]
+    )
 
     frame = clean(full["AAPL"])
     whole = features(frame, market_state("US", full.get, quotes=moves.get), "US", REPORTS, moves["AAPL"])
@@ -60,6 +64,34 @@ def test_taiwan_quotes_come_from_the_command():
     assert predict.quotes_until(monday, "2317.TW", typed, None).empty
     with pytest.raises(ValueError):
         predict.typed_quotes(["2330.TW=1.2"])
+
+
+def test_peers_use_only_the_stocks_quoted_today(monkeypatch, tmp_path):
+    days = pd.bdate_range("2020-01-01", periods=300)
+    rng = np.random.default_rng(0)
+    market = rng.normal(0, 0.01, (300, 1))
+    gaps = pd.DataFrame(market + rng.normal(0, 0.003, (300, 60)), days, [f"S{i}" for i in range(60)], dtype=np.float32)
+    gaps.iloc[:-1].to_parquet(tmp_path / "gaps.parquet")  # 今天還沒開盤
+    monkeypatch.setattr(predict, "gaps_path", lambda _: tmp_path / "gaps.parquet")
+    monkeypatch.setattr(predict, "quotes_for", lambda name: pd.DataFrame(dict(move=gaps[name].iloc[:-1])))
+    out = predict.peers_until("US", days[-1], {name: float(gaps[name].iloc[-1]) for name in ("S1", "S2", "S3")})
+    expected = peer_moves(gaps, gaps[["S1", "S2", "S3"]])
+    assert out.index[-1] == days[-1] and np.isfinite(out.iloc[-1]).all()
+    np.testing.assert_allclose(out.iloc[-1], expected.iloc[-1], rtol=1e-5)
+    assert predict.peers_until("US", days[-1], {}).isna().to_numpy().all()
+
+
+def test_us_quotes_are_fetched_only_after_premarket_trading_begins(monkeypatch):
+    today = pd.Timestamp("2024-01-08")
+    monkeypatch.setattr(predict, "leaders", lambda _: ["AAPL", "NVDA"])
+    monkeypatch.setattr(predict, "premarket_move", dict(SPY=0.01, AAPL=0.02, NVDA=np.nan).get)
+
+    def ask(day):
+        return predict.others_quotes("US", today, {}, lambda *_: pd.DataFrame(dict(move=0.01), index=[day]))
+
+    assert ask(today) == dict(SPY=0.01, AAPL=0.02)
+    assert ask(pd.Timestamp("2024-01-05")) == {}
+    assert predict.others_quotes("TW", today, {INDEX: 0.01}, None) == {INDEX: 0.01}
 
 
 def test_sources_that_have_not_moved_yet_are_listed():

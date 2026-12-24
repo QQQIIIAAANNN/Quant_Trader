@@ -1,15 +1,17 @@
 """預測指定股票接下來的 K 線與趨勢。
 
     python -m quant_trader.forecast.predict 2330.TW AAPL
-    python -m quant_trader.forecast.predict 2330.TW --quotes TX=0.8 2330.TW=1.2
+    python -m quant_trader.forecast.predict 2330.TW --quotes TX=0.8 2330.TW=1.2 2454.TW=0.5
 
 起點是最近一個已收盤的交易日，並納入其他市場到執行當下的隔夜走勢，因此越接近開盤越準。
 美股的盤前價會自動抓取；台股開盤前的漲跌幅（%）要自己填：TX 是台指期，個股是試撮價，都相對前一日收盤。
+其他股票的報價也用得上：同類股一起跳空時，沒有報價的股票也會跟著修正。
 """
 
 import argparse
 import functools
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -19,11 +21,12 @@ import yfinance as yf
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.data.market import clean_ohlcv, normalize_ohlcv
-from quant_trader.data.quotes import INDEX, NOTHING, fetch_quotes, is_taiwan
+from quant_trader.data.quotes import INDEX, NOTHING, fetch_quotes, is_taiwan, premarket_move, quotes_for
 from quant_trader.data.reports import fetch_reports, next_report
 from quant_trader.forecast.features import clean, features, market_state
 from quant_trader.forecast.network import TAUS
-from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, TARGETS, stamps
+from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, OUT, TARGETS, gaps_path, stamps
+from quant_trader.forecast.peers import peer_moves
 from quant_trader.forecast.train import LIVE, restore
 
 MARKETS = list(CFG["markets"])
@@ -32,6 +35,8 @@ PRICES = ["Open", "High", "Low", "Close"]
 DAILY = dict(Open="first", High="max", Low="min", Close="last", Volume="sum")
 QUOTE = dict(High="regularMarketDayHigh", Low="regularMarketDayLow", Close="regularMarketPrice", Volume="regularMarketVolume")
 REPORT_DAYS = 1100  # 特徵需要的財報紀錄長度（日曆天）
+PEER_DAYS = 1500  # 推估其他股票影響的紀錄長度（交易日）
+WORKERS = 6
 
 
 def recent(symbol):
@@ -98,10 +103,39 @@ def quotes_until(following, symbol, typed, fetch=fetch_quotes):
     return pd.concat([past[past.index < following], pd.DataFrame(dict(move=typed[symbol], after=np.nan), [following])])
 
 
-def inputs(symbol, load, quotes):
+def leaders(market):
+    """訓練樣本最後一天的主要股票。"""
+    saved = np.load(OUT / f"{market}.npz")
+    day = saved["day"]
+    return list(saved["symbols"][saved["code"][saved["core"] & (day == day.max())]])
+
+
+def others_quotes(market, following, typed, quotes):
+    """今天開盤前各股的漲跌：台股取自指令，美股抓主要股票的盤前價；大盤還沒有報價時不抓。"""
+    if market == "TW":
+        return typed
+    calendar = CFG["markets"][market]["calendar"]
+    if following not in quotes(following, calendar).move.dropna().index:
+        return {}
+    names = [calendar, *leaders(market)]
+    with ThreadPoolExecutor(WORKERS) as pool:
+        moves = dict(zip(names, pool.map(premarket_move, names)))
+    return {name: move for name, move in moves.items() if np.isfinite(move)}
+
+
+def peers_until(market, following, today):
+    """每一檔依其他股票報價推估的跳空，最後一筆是 following；過去也只用今天有報價的股票，前後才一致。"""
+    gaps = pd.read_parquet(gaps_path(market)).tail(PEER_DAYS)
+    gaps = gaps.reindex(gaps.index[gaps.index < following].append(pd.DatetimeIndex([following])))
+    quotes = pd.DataFrame({name: quotes_for(name).move for name in today}).reindex(gaps.index)
+    quotes.loc[following] = pd.Series(today, dtype=float)
+    return peer_moves(gaps, quotes)
+
+
+def inputs(symbol, load, quotes, peers):
     """最近一個收盤日的模型輸入，與換算價格需要的資訊；計算方式和訓練樣本相同。
 
-    load：依代號讀取日 K；quotes：依下一個交易日與代號讀取報價。
+    load：依代號讀取日 K；quotes：依下一個交易日與代號讀取報價；peers：依市場與下一個交易日讀取其他股票推估的跳空。
     """
     market = "TW" if is_taiwan(symbol) else "US"
     calendar = CFG["markets"][market]["calendar"]
@@ -112,7 +146,9 @@ def inputs(symbol, load, quotes):
     frame = frame[frame.index <= state.index[-1]]
     day = frame.index[-1]
     reports = report_times(symbol, day) if market == "US" else []
-    x, window = features(frame, state, market, reports, known[symbol]).iloc[-1], frame.iloc[-CONTEXT:]
+    peer = peers(market, following).reindex(columns=[symbol]).set_axis(["peer"], axis=1)
+    x = features(frame, state, market, reports, known[symbol].join(peer, how="outer")).iloc[-1]
+    window = frame.iloc[-CONTEXT:]
     if len(window) < CONTEXT or window.segment.nunique() > 1 or x.isna().any():
         raise ValueError(f"{symbol} 近期連續行情不足 {CONTEXT} 日，無法預測")
     arrays = (window[FIELDS].to_numpy(np.float32), stamps(window.index), x.to_numpy(np.float32)[None], MARKETS.index(market))
@@ -147,8 +183,14 @@ def main():
     args = parser.parse_args()
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     load, device = functools.cache(recent), "cuda" if torch.cuda.is_available() else "cpu"
-    quotes = functools.cache(functools.partial(quotes_until, typed=typed_quotes(args.quotes)))
-    arrays, infos = zip(*(inputs(symbol, load, quotes) for symbol in args.symbols))
+    typed = typed_quotes(args.quotes)
+    quotes = functools.cache(functools.partial(quotes_until, typed=typed))
+
+    @functools.cache
+    def peers(market, following):
+        return peers_until(market, following, others_quotes(market, following, typed, quotes))
+
+    arrays, infos = zip(*(inputs(symbol, load, quotes, peers) for symbol in args.symbols))
     window, stamp, x, market = (torch.as_tensor(np.stack(part), device=device) for part in zip(*arrays))
     quantiles, chance = restore(args.run, LIVE).to(device).infer(window, stamp.long(), x, market)
     for info, q, up in zip(infos, quantiles, chance):
