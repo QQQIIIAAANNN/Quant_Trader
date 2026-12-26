@@ -42,9 +42,9 @@ def daily(closes, **events):
 def test_extended_moves_start_from_the_official_close():
     bars = minutes({
         "2024-01-04 15:59": 99.9, "2024-01-04 16:00": 100.0, "2024-01-04 19:30": 103.0, "2024-01-04 20:00": 500.0,
-        "2024-01-05 04:00": 90.0, "2024-01-05 09:14": 101.0, "2024-01-05 09:15": 150.0,  # 09:15 以後不採用
+        "2024-01-05 04:00": 90.0, "2024-01-05 09:24": 101.0, "2024-01-05 09:25": 150.0,  # 09:25 以後不採用
         "2024-01-05 09:30": 102.0, "2024-01-05 15:59": 104.0,
-        "2024-01-08 07:00": 105.0, "2024-01-08 09:20": 106.0,  # 今天還沒開盤：取最新一筆
+        "2024-01-08 07:00": 105.0, "2024-01-08 09:27": 106.0,  # 今天還沒開盤：取最新一筆
     })  # fmt: skip
     closes = daily({"2024-01-04": 100.0, "2024-01-05": 104.0}, dividend=("2024-01-05", 1.0))
     moves = quotes.extended_moves(bars, closes, "1m")
@@ -58,7 +58,7 @@ def test_age_counts_the_minutes_without_trades():
     prices = {"2024-01-04 15:59": 100.0, "2024-01-05 08:00": 101.0, "2024-01-05 15:59": 100.0}
     closes = daily({"2024-01-04": 100.0, "2024-01-05": 100.0})
     ages = {interval: quotes.extended_moves(minutes(prices), closes, interval).age.iloc[0] for interval in quotes.WIDTH}
-    assert ages == {"1m": 74, "5m": 70, "1h": 46}
+    assert ages == {"1m": 84, "5m": 80, "1h": 56}
 
 
 def test_todays_premarket_trades_are_added_to_the_recent_bars(monkeypatch):

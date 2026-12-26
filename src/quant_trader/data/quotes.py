@@ -1,9 +1,9 @@
 """開盤前最後的報價與美股前一晚的盤後價，都是相對前一日收盤的對數漲跌。
 
 move：開盤前的報價，索引是即將開盤的交易日；after：盤後最後一筆，索引是剛收盤的交易日。
-age：美股報價的最後一筆成交距 09:15 幾分鐘，越久越不可靠；台股留空。
+age：美股報價的最後一筆成交距 09:25 幾分鐘，越久越不可靠；台股留空。
 台股：08:45 開盤的期貨。大盤用台指期；個股只採用成交活絡的個股期貨，冷門的第一筆成交常在現股開盤之後，等於偷看答案。
-美股：美東 09:15 以前最後一筆盤前成交。近 60 個交易日取自 Yahoo 五分鐘線，2016 年起取自一分鐘行情，其餘以 Yahoo 小時線補上。
+美股：美東 09:25 以前最後一筆盤前成交。近 60 個交易日取自 Yahoo 五分鐘線，2016 年起取自一分鐘行情，其餘以 Yahoo 小時線補上。
 """
 
 import functools
@@ -23,7 +23,7 @@ COLUMNS = ["move", "after", "age"]
 NOTHING = pd.DataFrame(index=pd.DatetimeIndex([]), columns=COLUMNS, dtype=float)
 MIN_CONTRACTS = 1000  # 個股期貨近 20 日成交量中位數的下限（口）
 ACTIVE = pd.Timedelta(days=7)  # 個股期貨最近這段期間還有達到下限，今天的報價才採用
-PREMARKET, CUTOFF, OPEN, CLOSE, EVENING = (pd.Timedelta(hours=h) for h in (4, 9.25, 9.5, 16, 20))  # 美東時間
+PREMARKET, CUTOFF, OPEN, CLOSE, EVENING = (pd.Timedelta(f"{t}:00") for t in ("04:00", "09:25", "09:30", "16:00", "20:00"))  # 美東時間
 HOURLY_CUTOFF = pd.Timedelta(hours=9)
 WIDTH = {"1m": 1, "5m": 5, "1h": 29}  # 每根涵蓋幾分鐘；小時線標示 08:00 的盤前棒，事後查詢時實際收在 08:29
 HOURLY_SPANS = ["730d", "2y"]  # 前者是交易日，將近三年；上市兩到三年的股票會被拒絕，改抓後者
@@ -110,8 +110,8 @@ def yahoo_quotes(symbol):
 
 
 def minute_quotes(symbol):
-    """由一分鐘行情換算的報價；每檔只下載一次。"""
-    path = CACHE / "minute_quotes" / f"{_safe_name(symbol)}.parquet"
+    """由一分鐘行情換算的報價；每檔只下載一次，資料夾名稱帶截止時間（分鐘），改時間會重新換算。"""
+    path = CACHE / f"minute_quotes_{CUTOFF.seconds // 60}" / f"{_safe_name(symbol)}.parquet"
     if not path.exists():
         source = SAME_INDEX.get(symbol, symbol)
         bars, daily, moves = minute_bars(source), daily_bars(source), NOTHING
