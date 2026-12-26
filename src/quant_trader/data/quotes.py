@@ -1,8 +1,8 @@
 """開盤前最後的報價與美股前一晚的盤後價，都是相對前一日收盤的對數漲跌。
 
 move：開盤前的報價，索引是即將開盤的交易日；after：盤後最後一筆，索引是剛收盤的交易日。
-age：美股報價的最後一筆成交距 09:25 幾分鐘，越久越不可靠；台股留空。
-台股：08:45 開盤的期貨。大盤用台指期；個股只採用成交活絡的個股期貨，冷門的第一筆成交常在現股開盤之後，等於偷看答案。
+age：美股報價的最後一筆成交距 09:25 幾分鐘，越久越不可靠；futures：台股報價取自哪些期貨。
+台股：08:45 開盤的期貨。大盤用台指期；個股取標準與小型個股期貨的平均，只採用成交活絡的，冷門的第一筆成交常在現股開盤之後，等於偷看答案。
 美股：美東 09:25 以前最後一筆盤前成交。近 60 個交易日取自 Yahoo 五分鐘線，2016 年起取自一分鐘行情，其餘以 Yahoo 小時線補上。
 """
 
@@ -19,9 +19,9 @@ from quant_trader.data.taifex import INDEX_FUTURES, boards, opening_moves
 from quant_trader.data.universe import CACHE, END, START, finmind
 
 INDEX = "^TWII"
-COLUMNS = ["move", "after", "age"]
+COLUMNS = ["move", "after", "age", "futures"]
 NOTHING = pd.DataFrame(index=pd.DatetimeIndex([]), columns=COLUMNS, dtype=float)
-MIN_CONTRACTS = 1000  # 個股期貨近 20 日成交量中位數的下限（口）
+MIN_CONTRACTS = 500  # 個股期貨近 20 日成交量中位數的下限（口）
 ACTIVE = pd.Timedelta(days=7)  # 個股期貨最近這段期間還有達到下限，今天的報價才採用
 PREMARKET, CUTOFF, OPEN, CLOSE, EVENING = (pd.Timedelta(f"{t}:00") for t in ("04:00", "09:25", "09:30", "16:00", "20:00"))  # 美東時間
 HOURLY_CUTOFF = pd.Timedelta(hours=9)
@@ -32,16 +32,16 @@ MISMATCH = 0.03  # 分時線與日線的收盤差超過此值，代表那段期�
 
 @functools.cache
 def futures_codes():
-    """台股代號對應的期貨代碼；個股期貨的名稱是股票簡稱加上「期貨」。"""
+    """台股代號對應的期貨代碼；期貨的名稱是股票簡稱加上「期貨」，小型的前面再加「小型」。"""
     contracts, stocks = finmind("TaiwanFutOptDailyInfo"), finmind("TaiwanStockInfo")
     contracts = contracts[(contracts.type == "TaiwanFuturesDaily") & contracts.code.str.fullmatch("[A-Z]{2}F")]
-    code = dict(zip(contracts.name, contracts.code))
-    pairs = {s.stock_id: code.get(f"{s.stock_name}期貨") for s in stocks.itertuples()}
-    return {stock: c for stock, c in pairs.items() if c}
+    contracts = contracts.assign(stock=contracts.name.str.removeprefix("小型").str.removesuffix("期貨"))
+    stocks = stocks.assign(stock=stocks.stock_name.str.replace("*", "", regex=False))  # 星號代表每股面額不是 10 元
+    return stocks.merge(contracts, on="stock").groupby("stock_id").code.unique().map(list).to_dict()
 
 
-def futures_code(symbol):
-    return "TX" if symbol == INDEX else futures_codes().get(symbol.split(".")[0])
+def futures_of(symbol):
+    return ["TX"] if symbol == INDEX else futures_codes().get(symbol.split(".")[0], [])
 
 
 def is_taiwan(symbol):
@@ -56,6 +56,12 @@ def futures_moves(rows):
     usual = rows.groupby("date").volume.sum().rolling(20, min_periods=10).median().shift()
     main = rows.drop_duplicates("date", keep="last").set_index("date")
     return np.log(main.open / (main.close - main.spread))[usual >= MIN_CONTRACTS]
+
+
+def futures_quotes(codes):
+    """同一檔股票各期貨漲跌的平均。"""
+    moves = pd.DataFrame({c: futures_moves(finmind("TaiwanFuturesDaily", data_id=c, start_date=str(START), end_date=str(date.today()))) for c in codes})
+    return pd.DataFrame(dict(move=moves.mean(axis=1), futures=moves.notna().dot(moves.columns + " ")))
 
 
 def extended_moves(bars, daily, interval, cutoff=CUTOFF):
@@ -143,22 +149,23 @@ def futures_now(day):
     if now.normalize() != day:
         return {}
     moves, since = opening_moves(boards(), now), quotes_for(INDEX).index.max() - ACTIVE
-    names = [INDEX, *(path.stem for path in path_of(INDEX).parent.glob("*.TW*.parquet"))]
-    active = {name: INDEX_FUTURES if name == INDEX else futures_code(name) for name in names if quotes_for(name).index.max() > since}
-    return {name: moves[code] for name, code in active.items() if code in moves}
+    names = [path.stem for path in path_of(INDEX).parent.glob("*.TW*.parquet")]
+    active = {INDEX: [INDEX_FUTURES]} | {name: past.futures.iloc[-1].split() for name in names if (past := quotes_for(name)).index.max() > since}
+    found = {name: [moves[code] for code in codes if code in moves] for name, codes in active.items()}
+    return {name: float(np.mean(several)) for name, several in found.items() if several}
 
 
 def fetch_quotes(symbol):
     """歷來的報價：新抓的加上先前存下的；台股只有設有期貨的才有來源。"""
     if is_taiwan(symbol):
-        rows = finmind("TaiwanFuturesDaily", data_id=futures_code(symbol), start_date=str(START), end_date=str(date.today()))
-        return futures_moves(rows).to_frame("move").reindex(columns=COLUMNS)
+        return futures_quotes(futures_of(symbol)).reindex(columns=COLUMNS)
     recent, rough = yahoo_quotes(symbol)
     return recent.combine_first(quotes_for(symbol)).combine_first(rough)
 
 
 def path_of(symbol):
-    return CACHE / "opening_quotes" / f"{_safe_name(symbol)}.parquet"
+    """資料夾名稱帶美股的截止時間（分鐘）與期貨的成交量下限，改了就會重新下載。"""
+    return CACHE / f"opening_quotes_{CUTOFF.seconds // 60}_{MIN_CONTRACTS}" / f"{_safe_name(symbol)}.parquet"
 
 
 def quotes_for(symbol):

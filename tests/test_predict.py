@@ -76,7 +76,7 @@ def test_weights_trained_on_other_inputs_are_refused(monkeypatch):
 def test_taiwan_quotes_come_from_futures_and_the_command(monkeypatch):
     friday, monday = pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
     monkeypatch.setattr(predict, "futures_now", lambda day: {INDEX: np.log(1.008), "2330.TW": 0.03, "2454.TW": 0.02})
-    monkeypatch.setattr(predict, "futures_code", dict(zip([INDEX, "2330.TW"], ["TXF", "CDF"])).get)
+    monkeypatch.setattr(predict, "futures_of", lambda name: ["CDF"] if name in (INDEX, "2330.TW") else [])
     history = pd.DataFrame(dict(move=[0.01, 0.5]), [friday, monday])
 
     def taiwan(day):

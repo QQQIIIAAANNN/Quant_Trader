@@ -26,6 +26,29 @@ def test_quiet_futures_are_ignored():
     assert quotes.futures_moves(rows).empty
 
 
+def test_each_stock_finds_its_standard_and_small_futures(monkeypatch):
+    kind = "TaiwanFuturesDaily"
+    contracts = [("CDF", kind, "台積電期貨"), ("QFF", kind, "小型台積電期貨"), ("LXF", kind, "國巨期貨"), ("CDO", "TaiwanOptionDaily", "台積電選擇權"), ("TXF", kind, "臺股期貨")]
+    tables = dict(
+        TaiwanFutOptDailyInfo=pd.DataFrame(contracts, columns=["code", "type", "name"]),
+        TaiwanStockInfo=pd.DataFrame(dict(stock_id=["2330", "2330", "2327", "9999"], stock_name=["台積電", "台積電", "國巨*", "沒有期貨"])),
+    )
+    monkeypatch.setattr(quotes, "finmind", tables.get)
+    monkeypatch.setattr(quotes, "futures_codes", quotes.futures_codes.__wrapped__)
+    assert quotes.futures_codes() == {"2330": ["CDF", "QFF"], "2327": ["LXF"]}
+    assert quotes.futures_of(quotes.INDEX) == ["TX"]
+
+
+def test_active_futures_of_a_stock_are_averaged(monkeypatch):
+    days = pd.bdate_range("2024-01-01", periods=3)
+    moves = dict(CDF=pd.Series([0.01, 0.02], days[:2]), QFF=pd.Series([0.04, 0.05], days[1:]))
+    monkeypatch.setattr(quotes, "finmind", lambda dataset, data_id, **_: data_id)
+    monkeypatch.setattr(quotes, "futures_moves", moves.get)
+    found = quotes.futures_quotes(["CDF", "QFF"])
+    np.testing.assert_allclose(found.move, [0.01, 0.03, 0.05])
+    assert found.futures.str.split().tolist() == [["CDF"], ["CDF", "QFF"], ["QFF"]]
+
+
 def minutes(prices):
     index = pd.DatetimeIndex(list(prices), tz="America/New_York")
     return pd.DataFrame(dict(Close=list(prices.values())), index=index, dtype=float)

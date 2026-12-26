@@ -31,12 +31,14 @@ def test_the_latest_price_before_the_stocks_open_is_used():
 
 def test_only_active_futures_count(tmp_path, monkeypatch):
     monkeypatch.setattr(quotes, "CACHE", tmp_path)
-    monkeypatch.setattr(quotes, "futures_codes", lambda: {"2330": "CDF", "1101": "DFF"})
     monkeypatch.setattr(quotes, "boards", lambda: None)
-    monkeypatch.setattr(quotes, "opening_moves", lambda rows, now: dict(TXF=0.01, CDF=0.02, DFF=0.03))
+    monkeypatch.setattr(quotes, "opening_moves", lambda rows, now: dict(TXF=0.01, CDF=0.02, QFF=0.04, DFF=0.03, UMF=0.5, UOF=0.06))
     today = pd.Timestamp.now(tz="Asia/Taipei").tz_localize(None).normalize()
     quotes.path_of(quotes.INDEX).parent.mkdir(parents=True)
-    for name, day in ((quotes.INDEX, today), ("2330.TW", today), ("1101.TW", today - pd.Timedelta(days=90))):
-        pd.DataFrame(dict(move=0.0), pd.DatetimeIndex([day])).to_parquet(quotes.path_of(name))
-    assert quotes.futures_now(today) == {quotes.INDEX: 0.01, "2330.TW": 0.02}
+    past = {quotes.INDEX: "TX ", "2330.TW": "CDF QFF ", "3661.TW": "UOF ", "2454.TW": "DVF "}
+    for name, codes in past.items():
+        pd.DataFrame(dict(move=0.0, futures=codes), pd.DatetimeIndex([today])).to_parquet(quotes.path_of(name))
+    long_ago = pd.DatetimeIndex([today - pd.Timedelta(days=90)])
+    pd.DataFrame(dict(move=0.0, futures="DFF "), long_ago).to_parquet(quotes.path_of("1101.TW"))
+    assert quotes.futures_now(today) == {quotes.INDEX: 0.01, "2330.TW": 0.03, "3661.TW": 0.06}  # 標準與小型都活絡就取平均
     assert quotes.futures_now(today + pd.Timedelta(days=1)) == {}
