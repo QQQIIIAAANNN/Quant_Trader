@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from helpers import bars, build, quoted, state
+from helpers import bars, build, quoted, reported, state
 from quant_trader.forecast import features as f
 
 
@@ -58,34 +58,60 @@ def test_limit_lock_is_flagged_for_taiwan_only():
     assert not f.limit_features(frame, "US", unit).to_numpy().any()
 
 
-def test_report_after_the_close_moves_the_next_session():
+def report_inputs(frame, reports, market="US"):
+    return f.report_features(reports, frame, pd.Series(0.02, index=frame.index), market, frame.index[-1] + pd.offsets.BDay())
+
+
+def test_report_moves_the_first_session_after_it_is_public():
     days = pd.bdate_range("2024-01-22", periods=10)
-    after, before = "2024-01-25T21:30:00.000Z", "2024-01-25T12:00:00.000Z"  # 紐約 16:30 與 07:00
-    assert days[f.reaction_days([after], days)[0]] == pd.Timestamp("2024-01-26")
-    assert days[f.reaction_days([before], days)[0]] == pd.Timestamp("2024-01-25")
+    before, after = "2024-01-25T12:00:00Z", "2024-01-25T21:30:00Z"  # 紐約 07:00 與 16:30
+    for market, time, day, early in [("US", before, "2024-01-25", False), ("US", after, "2024-01-26", True), ("TW", "2024-01-25T01:00:00Z", "2024-01-26", True)]:
+        event = f.reactions(reported(time), days, market).iloc[0]
+        assert days[event["at"]] == pd.Timestamp(day) and event.early == early
 
 
-def test_only_routine_reports_count_as_scheduled():
-    # 100 是臨時預告，110 才是同一季的例行公布
-    assert f.routine(np.array([50, 100, 110, 175])).tolist() == [50, 175]
+def test_scheduled_reports_are_known_ahead_in_america_only():
     frame = f.clean(bars())
-    reports = [f"{frame.index[i]:%Y-%m-%d}T14:00:00Z" for i in (150, 215, 280)]
-    out = f.report_features(reports, frame, pd.Series(0.02, index=frame.index))
+    reports = reported(*(f"{frame.index[i]:%Y-%m-%d}T14:00:00Z" for i in (150, 215, 280)))
+    out = report_inputs(frame, reports)
     assert out.report_next.to_numpy().nonzero()[0].tolist() == [149, 214, 279]
     assert out.report_week.to_numpy().nonzero()[0].tolist()[:4] == [145, 146, 147, 148]
     assert out.report_today.to_numpy().nonzero()[0].tolist() == [150, 215, 280]
     moves = np.abs(np.log(frame.close).diff()).iloc[[150, 215]] / 0.02
     assert out.report_next_size.iloc[279] == pytest.approx(np.log(moves.mean().clip(0.3, 15)))
+    taiwan = report_inputs(frame, reports, "TW")
+    assert taiwan.report_next.to_numpy().nonzero()[0].tolist() == [150, 215, 280]  # 公布當天結束後才知道
+    assert not taiwan.filter(regex="week|month").to_numpy().any()
+
+
+def test_surprise_is_seen_only_after_the_report():
+    frame, i = f.clean(bars()), 200
+    day = f"{frame.index[i]:%Y-%m-%d}"
+    seen = np.log1p(20 / 10)
+    after = report_inputs(frame, reported(f"{day}T22:00:00Z"))
+    assert after.surprise_next.iloc[i] == seen and not after.surprise_next.drop(frame.index[i]).any()
+    assert not after.surprise_last.iloc[: i + 1].any() and after.surprise_last.iloc[i + 1] == seen
+    assert after.surprise_last.iloc[i + 1 + f.FADE] == pytest.approx(seen / 2)
+    before = report_inputs(frame, reported(f"{day}T12:00:00Z"))  # 開盤前才公布：前一晚只知道會公布，不知道好壞
+    assert before.report_next.iloc[i - 1] == 1 and not before.surprise_next.any() and not before.surprise_last.iloc[:i].any()
 
 
 def test_next_report_is_guessed_from_the_same_quarter_last_year():
     frame = f.clean(bars())
-    reports = [f"{frame.index[i]:%Y-%m-%d}T14:00:00Z" for i in (150, 215, 280)]
-    out = f.report_features(reports, frame, pd.Series(0.02, index=frame.index))
+    out = report_inputs(frame, reported(*(f"{frame.index[i]:%Y-%m-%d}T14:00:00Z" for i in (150, 215, 280))))
     guess = frame.index[150] + pd.Timedelta(days=364)
     ahead = pd.Series((guess - frame.index).days, index=frame.index)
     chosen = out.report_month[out.report_month.eq(1) & (frame.index < guess)]
     assert ahead[chosen.index].between(8, 28).all() and len(chosen) == 15  # 三週
+
+
+def test_report_after_a_holiday_still_counts_as_the_next_session():
+    raw = bars()
+    known = state(raw.index)
+    known.iloc[-1, known.columns.get_loc("days_to_next")] = 6  # 連假：下一個交易日在六天後
+    following = raw.index[-1] + pd.Timedelta(days=6)
+    x = f.features(f.clean(raw), known, "US", reported(f"{following:%Y-%m-%d}T12:00:00Z"), quoted(raw))
+    assert x.report_next.iloc[-1] == 1
 
 
 def test_quotes_replace_the_expected_gap_only_when_known():
@@ -172,6 +198,6 @@ def test_after_hours_trades_sharpen_the_expected_gap():
 def test_markets_share_the_same_columns():
     raw = bars()
     frame, known = f.clean(raw), state(raw.index)
-    taiwan = f.features(frame, known, "TW", [], quoted(raw))
-    america = f.features(frame, known, "US", ["2010-10-20T21:00:00Z"], quoted(raw).iloc[:0])
+    taiwan = f.features(frame, known, "TW", reported(), quoted(raw))
+    america = f.features(frame, known, "US", reported("2010-10-20T21:00:00Z"), quoted(raw).iloc[:0])
     assert taiwan.columns.equals(america.columns) and taiwan.iloc[-1].notna().all() and america.iloc[-1].notna().all()

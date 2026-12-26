@@ -59,7 +59,7 @@ python -m quant_trader.forecast.evaluate features opened
 python -m quant_trader.forecast.chart features
 ```
 
-- `download`：行情、報價與美股財報日，可中斷，重跑會接續。第一次會另外讀取約 2.4 GB 的美股分鐘行情。已下市的台股與期貨來自 FinMind，設定環境變數 `FINMIND_TOKEN` 會快很多。
+- `download`：行情、財報與報價，可中斷，重跑會接續。第一次會另外讀取約 2.4 GB 的美股分鐘行情。已下市的台股與期貨來自 FinMind，設定環境變數 `FINMIND_TOKEN` 會快很多。
 - `panel`：整理成訓練樣本。
 - `train`：`features` 是開盤前的版本，`opened` 是開盤後的版本，每段期間各訓練一次；`--periods live` 只更新預測指令用的模型。
 - `evaluate`：各段期間的精準度；加 `--early` 是還沒有開盤前報價時的成績。

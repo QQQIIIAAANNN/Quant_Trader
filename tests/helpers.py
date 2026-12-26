@@ -35,10 +35,15 @@ def quoted(raw, first=400):
     return quotes.iloc[first:].reindex(raw.index).assign(open=gap)
 
 
+def reported(*times, surprise=20.0):
+    """假的財報紀錄：公布時間（UTC）與同樣的盈餘意外。"""
+    return pd.DataFrame(dict(time=pd.to_datetime(list(times), utc=True), surprise=surprise))
+
+
 def build(raw, quotes=None):
     """回傳清理後的行情、樣本位置、目標、到期日、波動與輸入表。"""
     frame = clean(raw)
     quotes = quoted(raw) if quotes is None else quotes
-    x = features(frame, state(raw.index), "US", ["2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z"], quotes)
+    x = features(frame, state(raw.index), "US", reported("2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z"), quotes)
     rows, y, end, vol = panel.samples(frame, x)
     return frame, rows, y, end, vol, x.astype(np.float32).iloc[rows]

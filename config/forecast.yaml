@@ -73,4 +73,4 @@ runs:
   no_market: {<<: *numeric, drop: [beta, market_corr, rest1, rest5]}
   no_shape: {<<: *numeric, drop: [close_place, upper, lower, gap, body, body_before]}
   no_limits: {<<: *numeric, drop: [limit_room, limit_locked, limit_share]}
-  no_reports: {<<: *numeric, drop: [report_next, report_next_size, report_week, report_week_size, report_month, report_month_size, report_today, report_recent]}
+  no_reports: {<<: *numeric, drop: [report_next, report_next_size, report_week, report_week_size, report_month, report_month_size, report_today, report_recent, surprise_next, surprise_last]}

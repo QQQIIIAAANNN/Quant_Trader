@@ -4,7 +4,7 @@
 隔夜：其他市場在這段空檔的走勢與美股自己的盤後價，依個股過去的反應換算成預期的跳空與漲跌。
 報價：開盤前最後的報價和上述預期的差；還沒有報價時是 0。
 開盤：實際開盤的跳空和預期的差；只給開盤後才預測的版本，用來取代報價。
-財報：美股的公布日；台股填 0。
+財報：下次開盤前是否公布、盈餘意外與過去公布後的反應；美股另有預定的公布日。
 """
 
 import numpy as np
@@ -25,7 +25,7 @@ QUOTE_WEIGHT = 5  # 報價與盤後價比其他市場可靠，放大後受到的
 STALE = 30  # 報價的最後一筆成交距今幾分鐘時，新鮮程度剩一半
 MIN_HISTORY = 40
 WEEK = 5
-QUARTER = (40, 30)  # 例行財報：距上一次至少 40 個交易日，且之後 30 個交易日內沒有另一次
+FADE = 20  # 盈餘意外的影響每隔幾個交易日減半
 YEAR, SEASON = 364, (7, 28)  # 日曆天：去年同季公布日加 YEAR 推估下一次；落在 SEASON 之間算一個月內會公布
 STATE = ["days_to_next", "index_return"]
 QUOTES = ["quote_gap", "quote_day", "quote_market", "quote_known", "quote_own"]
@@ -174,41 +174,45 @@ def limit_features(frame, market, unit):
     )
 
 
-def reaction_days(accepted, days):
-    """每次財報影響到的第一個交易日在 days 的位置；紐約下午四點後公布算下一個交易日。"""
-    if not len(accepted):
-        return np.array([], dtype=int)
-    local = pd.DatetimeIndex(pd.to_datetime(accepted, utc=True, format="ISO8601")).tz_convert("America/New_York").tz_localize(None)
-    at = days.searchsorted(local.normalize() + pd.to_timedelta((local.hour >= 16).astype(int), unit="D"))
-    return np.unique(at[at < len(days)])
+def reactions(reports, days, market):
+    """每次財報影響到的第一個交易日在 days 的位置（at）、是否在前一晚就公布（early）、壓縮後的盈餘意外（surprise）。
+
+    美股收盤後公布的算下一個交易日。台股的公布時間不夠準，一律等當天結束才算知道。
+    """
+    local = reports.time.dt.tz_convert(CFG["markets"][market]["zone"]).dt.tz_localize(None)
+    early = (local.dt.hour >= 16) | (market == "TW")
+    at = days.searchsorted(local.dt.normalize() + pd.to_timedelta(early.astype(int), unit="D"))
+    surprise = np.sign(reports.surprise) * np.log1p(reports.surprise.abs() / 10)
+    table = pd.DataFrame(dict(at=at, early=early, surprise=surprise.fillna(0)))
+    return table[table["at"].between(1, len(days) - 1)].drop_duplicates("at", keep="last")
 
 
-def routine(events):
-    """例行公布的財報；臨時預告不是事先排定的，不算。"""
-    before, after = np.diff(events, prepend=-(10**6)), np.diff(events, append=10**6)
-    return events[(before >= QUARTER[0]) & (after >= QUARTER[1])]
+def report_features(reports, frame, unit, market, following):
+    """財報：下一個交易日、一週內或一個月內是否公布、過去公布後的平均幅度、是否剛公布，與最近兩次的盈餘意外。
 
-
-def report_features(accepted, frame, unit):
-    """財報日：下一個交易日、一週內或一個月內是否公布、過去公布日的平均幅度、是否剛公布。"""
-    ahead = pd.bdate_range(frame.index[-1] + pd.offsets.BDay(), periods=WEEK)
-    events, today = reaction_days(accepted, frame.index.append(ahead)), np.arange(len(frame))
-    planned = routine(events)
-    until = np.append(planned, 10**6)[np.searchsorted(planned, today, side="right")] - today
-    since = today - np.append(-(10**6), events)[np.searchsorted(events, today, side="right")]
-    move, past = (np.log(frame.close).diff() / unit).abs().to_numpy(), planned[planned < len(frame)]
+    台股只有「下次開盤前已經公布」算下一個交易日；歷史資料看不出當時排定的日期，不看更早的。
+    following：下一個交易日；排定的財報可能落在行情終點之後。
+    """
+    ahead = pd.bdate_range(following, periods=WEEK)
+    events, today = reactions(reports, frame.index.append(ahead), market), np.arange(len(frame))
+    at, scheduled = events["at"].to_numpy(), market != "TW"
+    after = np.searchsorted(at, today, side="right")
+    until, since = np.append(at, 10**6)[after] - today, today - np.append(-(10**6), at)[after]
+    move, past = (np.log(frame.close).diff() / unit).abs().to_numpy(), at[at < len(frame)]
     size = pd.Series(move[past], index=past).rolling(8, min_periods=2).mean().reindex(today).ffill()
     size = np.log(size.fillna(2.0).clip(0.3, 15)).to_numpy()
-    soon, week = until == 1, (until > 1) & (until <= WEEK)
+    soon, week = until == 1, scheduled & (until > 1) & (until <= WEEK)
     day, near, far = frame.index, *(pd.Timedelta(days=d) for d in SEASON)
     guess = frame.index[past] + pd.Timedelta(days=YEAR)
     guess = guess.append(pd.DatetimeIndex(["2200-01-01"]))[np.searchsorted(guess, day + near, side="right")]
-    month = (guess <= day + far) & (since > far.days)
+    month = scheduled & (guess <= day + far) & (since > far.days)
+    coming, last = np.append(events.surprise * events.early, 0)[after], np.append(0, events.surprise)[after]
     return pd.DataFrame(
         dict(
             report_next=soon, report_next_size=soon * size, report_week=week, report_week_size=week * size,
             report_month=month, report_month_size=month * size,
             report_today=since == 0, report_recent=(since > 0) & (since <= WEEK),
+            surprise_next=soon * coming, surprise_last=last * 0.5 ** (since / FADE),
         ), index=frame.index, dtype=float,
     )  # fmt: skip
 
@@ -216,14 +220,15 @@ def report_features(accepted, frame, unit):
 def features(frame, state, market, reports, quotes):
     """所有數值輸入；兩個市場的欄位相同。
 
-    reports：財報受理時間，台股為空。
+    reports：歷來財報的公布時間（time，UTC）與盈餘意外（surprise，%）。
     quotes：自己的報價（move）與距今時間（age）、盤後價（after）、其他股票報價推估的跳空（peer）、實際開盤的跳空（open）。
     """
     state = state.reindex(frame.index)
     price = price_features(frame, state)
     unit = np.exp(price.vol20)
+    following = frame.index[-1] + pd.Timedelta(days=np.nan_to_num(state.days_to_next.iloc[-1], nan=1))
     parts = [
-        state[["days_to_next"]], price, limit_features(frame, market, unit), report_features(reports, frame, unit),
-        overnight_features(frame, state, quotes, unit),
+        state[["days_to_next"]], price, limit_features(frame, market, unit),
+        report_features(reports, frame, unit, market, following), overnight_features(frame, state, quotes, unit),
     ]  # fmt: skip
     return pd.concat(parts, axis=1)

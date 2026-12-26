@@ -6,14 +6,14 @@ import pytest
 
 pytest.importorskip("torch")
 
-from helpers import bars, quoted  # noqa: E402
+from helpers import bars, quoted, reported  # noqa: E402
 from quant_trader.config import FORECAST as CFG  # noqa: E402
 from quant_trader.data.quotes import INDEX  # noqa: E402
 from quant_trader.forecast import panel, predict  # noqa: E402
 from quant_trader.forecast.features import OPENED, clean, features, market_state  # noqa: E402
 from quant_trader.forecast.peers import peer_moves  # noqa: E402
 
-REPORTS = ["2010-07-20T21:00:00Z", "2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z", "2011-07-18T21:00:00Z"]
+REPORTS = reported("2010-07-20T21:00:00Z", "2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z", "2011-07-18T21:00:00Z")
 
 
 @pytest.mark.parametrize("opened", [False, True])
@@ -34,8 +34,7 @@ def test_live_inputs_equal_the_training_sample(monkeypatch, opened):
     moves = {name: quoted(full[name], first=200) for name in ("AAPL", settings["calendar"])}
     peers = moves["AAPL"][["peer"]].set_axis(["AAPL"], axis=1)
     monkeypatch.setattr(predict, "next_session", lambda market, last: following)
-    monkeypatch.setattr(predict, "fetch_reports", lambda symbol, since: REPORTS[:3])
-    monkeypatch.setattr(predict, "next_report", lambda symbol: REPORTS[3:])
+    monkeypatch.setattr(predict, "fetch_reports", lambda symbol: REPORTS)
     (window, stamp, x, market), info = predict.inputs(
         "AAPL", known, lambda _, name: moves[name][:following].drop(columns=["peer", "open"]), lambda *_: peers[:following]
     )
@@ -185,4 +184,5 @@ def test_prediction_continues_without_the_report_source(monkeypatch):
         raise predict.requests.ConnectionError
 
     monkeypatch.setattr(predict, "fetch_reports", refuse)
-    assert predict.report_times("AAPL", pd.Timestamp("2024-01-05")) == []
+    monkeypatch.setattr(predict, "reports_for", {"AAPL": REPORTS}.get)
+    assert predict.latest_reports("AAPL") is REPORTS

@@ -1,63 +1,51 @@
-"""美股財報公布時間：SEC 8-K「營運結果」項目的受理時間；下一次公布日取自 Yahoo。"""
+"""台美股財報的公布時間與每股盈餘超出預估的幅度，取自 Yahoo 的財報日曆。"""
 
-import functools
-import json
-import time
 from datetime import date
 
 import pandas as pd
-import requests
 import yfinance as yf
+from yfinance.exceptions import YFRateLimitError
 
 from quant_trader.data.store import _safe_name
-from quant_trader.data.universe import CACHE, END, START
+from quant_trader.data.universe import CACHE, END
 
-SUBMISSIONS = "https://data.sec.gov/submissions/"
-TICKERS = "https://raw.githubusercontent.com/jadchaar/sec-cik-mapper/main/mappings/stocks/ticker_to_cik.json"
-AGENT = {"User-Agent": "forecast-research/1.0"}
-RESULTS = {"2.02", "12"}  # 2004-08 以前編號是第 12 項
-PAUSE = 0.6  # 每次請求後的秒數；SEC 限制每秒 10 次
-
-
-@functools.cache
-def company_ids():
-    """股票代號對應的 SEC 公司編號。"""
-    path = CACHE / "ticker_to_cik.json"
-    if not path.exists():
-        path.write_text(requests.get(TICKERS, timeout=60).text, encoding="utf-8")
-    return json.loads(path.read_text(encoding="utf-8"))
+CALENDAR = "https://query1.finance.yahoo.com/v1/finance/visualization"
+COLUMNS = dict(startdatetime="time", epssurprisepct="surprise")
+PUBLISHED = "ERA"  # 其餘是排定的日期
+PATIENCE = pd.Timedelta(days=3)  # 排定時間過後，來源可能隔幾天才補上結果；更久以前的是取消或漏記
 
 
-def _filings(name):
-    r = requests.get(SUBMISSIONS + name, headers=AGENT, timeout=30)
-    time.sleep(PAUSE)
-    r.raise_for_status()
-    return r.json()
+def tidy(rows, now):
+    """公布時間（UTC）與盈餘意外（%），由舊到新；排定的只留剛到期與之後的。"""
+    table = rows.rename(columns=COLUMNS)
+    table["time"] = pd.to_datetime(table.time, utc=True, format="ISO8601")
+    table["surprise"] = table.surprise.astype(float)
+    kept = (table.eventtype == PUBLISHED) | (table.time > now - PATIENCE)
+    return table.loc[kept, list(COLUMNS.values())].sort_values("time", ignore_index=True)
 
 
-def _results(table):
-    rows = zip(table["form"], table["items"], table["acceptanceDateTime"])
-    return [accepted for form, items, accepted in rows if form == "8-K" and RESULTS & set(items.split(","))]
-
-
-def fetch_reports(symbol, since=START):
-    """since 之後每次公布財報的受理時間（UTC）；不在 SEC 名單或不申報 8-K 的公司回傳空清單。"""
-    company = company_ids().get(symbol)
-    if company is None:
-        return []
-    filings = _filings(f"CIK{int(company):010d}.json")["filings"]
-    older = [_filings(f["name"]) for f in filings["files"] if f["filingTo"] >= f"{since:%Y-%m-%d}"]
-    return sorted(t for table in (filings["recent"], *older) for t in _results(table))
+def fetch_reports(symbol):
+    """歷來的財報與下一次排定的時間；ETF 等沒有財報的代號回傳空表。"""
+    body = dict(
+        entityIdType="sp_earnings", query=dict(operator="eq", operands=["ticker", symbol]),
+        includeFields=[*COLUMNS, "eventtype"], sortField="startdatetime", sortType="DESC", size=250, offset=0,
+    )  # fmt: skip
+    reply = yf.Ticker(symbol)._data.post(CALENDAR, params=dict(lang="en-US", region="US"), body=body)
+    if reply.status_code == 401:  # 請求太密集時，yfinance 拿不到 Yahoo 的通行碼
+        raise YFRateLimitError()
+    reply.raise_for_status()
+    table = reply.json()["finance"]["result"][0]["documents"][0]
+    return tidy(pd.DataFrame(table["rows"], columns=[c["id"] for c in table["columns"]]), pd.Timestamp.now(tz="UTC"))
 
 
 def path_of(symbol):
-    return CACHE / "reports" / f"{_safe_name(symbol)}.json"
+    return CACHE / "reports" / f"{_safe_name(symbol)}.parquet"
 
 
 def reports_for(symbol):
-    """只讀快取；沒有資料回傳空清單。"""
+    """只讀快取；沒有資料回傳空表。"""
     path = path_of(symbol)
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    return pd.read_parquet(path) if path.exists() else pd.DataFrame(dict(time=pd.DatetimeIndex([], tz="UTC"), surprise=[]))
 
 
 def update_reports(symbol):
@@ -66,17 +54,4 @@ def update_reports(symbol):
     if path.exists() and date.fromtimestamp(path.stat().st_mtime) > END:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(fetch_reports(symbol)), encoding="utf-8")
-
-
-def next_report(symbol):
-    """Yahoo 公告的下一次財報時間（UTC）；沒有時回傳空清單。"""
-    try:
-        dates = yf.Ticker(symbol).get_earnings_dates(limit=8)
-    except Exception as error:  # Yahoo 頁面偶爾解析失敗；少了財報日仍可預測
-        print(f"{symbol} 查不到下一次財報日：{error}")
-        return []
-    if dates is None:
-        return []
-    ahead = dates.index[dates.index > pd.Timestamp.now(tz="UTC")]
-    return [ahead.min().tz_convert("UTC").isoformat()] if len(ahead) else []
+    fetch_reports(symbol).to_parquet(path)

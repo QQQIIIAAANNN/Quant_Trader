@@ -24,7 +24,7 @@ import yfinance as yf
 from quant_trader.config import FORECAST as CFG
 from quant_trader.data.market import clean_ohlcv, normalize_ohlcv
 from quant_trader.data.quotes import INDEX, NOTHING, fetch_quotes, futures_code, futures_now, is_taiwan, premarket_move, quotes_for
-from quant_trader.data.reports import fetch_reports, next_report
+from quant_trader.data.reports import fetch_reports, reports_for
 from quant_trader.data.sessions import following_days
 from quant_trader.forecast import snapshot
 from quant_trader.forecast.features import clean, features, market_state
@@ -38,7 +38,6 @@ FIELD_NAMES = dict(open="開盤", high="最高", low="最低", close="收盤")
 PRICES = ["Open", "High", "Low", "Close"]
 DAILY = dict(Open="first", High="max", Low="min", Close="last", Volume="sum")
 QUOTE = dict(High="regularMarketDayHigh", Low="regularMarketDayLow", Close="regularMarketPrice", Volume="regularMarketVolume")
-REPORT_DAYS = 1100  # 特徵需要的財報紀錄長度（日曆天）
 PEER_DAYS = 1500  # 推估其他股票影響的紀錄長度（交易日）
 WORKERS = 6
 
@@ -79,13 +78,13 @@ def waiting(market, day, following, load):
     return late + [name for name in settings["opens"] if following not in load(name).open.dropna().index]
 
 
-def report_times(symbol, day):
-    """美股近三年與下一次的財報時間；來源暫時連不上時當作沒有紀錄，照樣可以預測。"""
+def latest_reports(symbol):
+    """歷來與下一次的財報；來源暫時連不上時沿用已存的紀錄，照樣可以預測。"""
     try:
-        return fetch_reports(symbol, day - pd.Timedelta(days=REPORT_DAYS)) + next_report(symbol)
-    except requests.RequestException as error:
-        print(f"{symbol} 的財報時間暫時抓不到：{error}")
-        return []
+        return fetch_reports(symbol)
+    except Exception as error:  # yfinance 的連線與格式錯誤沒有共同的類別
+        print(f"{symbol} 最新的財報抓不到，沿用已存的紀錄：{error}")
+        return reports_for(symbol)
 
 
 def typed_quotes(pairs):
@@ -165,10 +164,9 @@ def inputs(symbol, load, quotes, peers):
     frame = clean(load(symbol))
     frame = frame[frame.index <= state.index[-1]]
     day = frame.index[-1]
-    reports = report_times(symbol, day) if market == "US" else []
     peer = peers(market, following).reindex(columns=[symbol]).set_axis(["peer"], axis=1)
     now = known[symbol].join([peer, opening_move(load(symbol), following)], how="outer")
-    x = features(frame, state, market, reports, now).iloc[-1]
+    x = features(frame, state, market, latest_reports(symbol), now).iloc[-1]
     window = frame.iloc[-CONTEXT:]
     if len(window) < CONTEXT or window.segment.nunique() > 1 or x.isna().any():
         raise ValueError(f"{symbol} 近期連續行情不足 {CONTEXT} 日，無法預測")

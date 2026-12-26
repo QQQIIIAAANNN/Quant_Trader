@@ -1,4 +1,4 @@
-"""下載訓練資料：行情、報價與美股財報日。可中斷，重跑會接續。
+"""下載訓練資料：行情、財報與報價。可中斷，重跑會接續。
 
     python -m quant_trader.forecast.download
 """
@@ -55,11 +55,11 @@ def leaders(market):
 def main():
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     prices()
-    companies = leaders("US")
-    print("財報日", len(companies), "檔", flush=True)
-    each(update_reports, companies)
+    taiwan, america = (leaders(market) for market in ("TW", "US"))
+    print("財報", len(taiwan + america), "檔", flush=True)
+    each(lambda name: patient(update_reports, name), taiwan + america)
     codes = patient(futures_codes)
-    names = [m["calendar"] for m in CFG["markets"].values()] + [s for s in leaders("TW") if s.split(".")[0] in codes] + companies
+    names = [m["calendar"] for m in CFG["markets"].values()] + [s for s in taiwan if s.split(".")[0] in codes] + america
     print("報價", len(names), "檔", flush=True)
     each(lambda name: patient(update_quotes, name), names)
 
