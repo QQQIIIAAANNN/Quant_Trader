@@ -11,6 +11,7 @@
 import argparse
 import functools
 import logging
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -23,6 +24,8 @@ from quant_trader.config import FORECAST as CFG
 from quant_trader.data.market import clean_ohlcv, normalize_ohlcv
 from quant_trader.data.quotes import INDEX, NOTHING, fetch_quotes, futures_code, futures_now, is_taiwan, premarket_move, quotes_for
 from quant_trader.data.reports import fetch_reports, next_report
+from quant_trader.data.sessions import following_days
+from quant_trader.forecast import snapshot
 from quant_trader.forecast.features import clean, features, market_state
 from quant_trader.forecast.network import TAUS
 from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, OUT, TARGETS, gaps_path, stamps
@@ -63,9 +66,8 @@ def recent(symbol):
 
 
 def next_session(market, last):
-    """要預測的下一個交易日：最後收盤日之後的平日；長假後以今天為準。"""
-    today = pd.Timestamp.now(tz=CFG["markets"][market]["zone"]).tz_localize(None).normalize()
-    return max(last + pd.offsets.BDay(), today)
+    """最後收盤後的第一個交易日，避開週末與休市日。"""
+    return following_days(market, last, 1).index[0]
 
 
 def waiting(market, day, following, load):
@@ -172,12 +174,10 @@ def inputs(symbol, load, quotes, peers):
 def bars_table(info, quantiles):
     """各預測日的中位數 K 線與收盤的 80% 區間。"""
     rows = {}
-    for (days, field), q in zip(TARGETS, quantiles):
-        price = info["close"] * np.exp(q * info["vol"] * days**0.5)
-        row = rows.setdefault(f"+{days}日", {})
-        row[FIELD_NAMES[field]] = f"{price[TAUS.index(0.5)]:,.2f}"
-        if field == "close":
-            row["收盤80%區間"] = f"{price[TAUS.index(0.1)]:,.2f}～{price[TAUS.index(0.9)]:,.2f}"
+    for days, prices in snapshot.price_rows(info, quantiles, TARGETS, TAUS).items():
+        row = {label: f"{prices[k]:,.2f}" for k, label in FIELD_NAMES.items() if k in prices}
+        row["收盤80%區間"] = f"{prices['p10']:,.2f}～{prices['p90']:,.2f}"
+        rows[f"+{days}日"] = row
     return pd.DataFrame(rows).T.fillna("")
 
 
@@ -187,25 +187,49 @@ def trend_table(chance):
     return pd.DataFrame(chance.reshape(2, -1), index, columns).map("{:.0%}".format)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("symbols", nargs="+", help="Yahoo 代號，例如 2330.TW、6488.TWO、AAPL")
-    parser.add_argument("--quotes", nargs="+", default=[], metavar="代號=漲跌幅", help="自己填台股開盤前的漲跌幅，單位 %%，例如 8299.TWO=1.2")
-    parser.add_argument("--run", default=CFG["live"], help="使用的模型版本")
-    args = parser.parse_args()
+def infer(symbols, run, pairs=()):
+    """命令列和儀表板共用一次推論流程。"""
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     load, device = functools.cache(recent), "cuda" if torch.cuda.is_available() else "cpu"
-    taiwan = functools.cache(functools.partial(taiwan_quotes, typed=typed_quotes(args.quotes)))
+    taiwan = functools.cache(functools.partial(taiwan_quotes, typed=typed_quotes(pairs)))
     quotes = functools.cache(functools.partial(quotes_until, taiwan=taiwan))
 
     @functools.cache
     def peers(market, following):
         return peers_until(market, following, others_quotes(market, following, taiwan, quotes))
 
-    arrays, infos = zip(*(inputs(symbol, load, quotes, peers) for symbol in args.symbols))
+    arrays, infos = zip(*(inputs(symbol, load, quotes, peers) for symbol in symbols))
     window, stamp, x, market = (torch.as_tensor(np.stack(part), device=device) for part in zip(*arrays))
-    quantiles, chance = restore(args.run, LIVE).to(device).infer(window, stamp.long(), x, market)
-    for info, q, up in zip(infos, quantiles, chance):
+    quantiles, chance = restore(run, LIVE).to(device).infer(window, stamp.long(), x, market)
+    return list(zip(infos, quantiles, chance, strict=True))
+
+
+def snapshots(results, run, version):
+    if snapshot.revision(run) != version:
+        raise ValueError("執行期間權重已更換，請重新執行")
+    return [snapshot.make_snapshot(info, snapshot.price_rows(info, q, TARGETS, TAUS), up, run, version)
+            for info, q, up in results]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("symbols", nargs="+", help="Yahoo 代號，例如 2330.TW、6488.TWO、AAPL")
+    parser.add_argument("--quotes", nargs="+", default=[], metavar="代號=漲跌幅", help="自己填台股開盤前的漲跌幅，單位 %%，例如 8299.TWO=1.2")
+    parser.add_argument("--run", default=CFG["live"], help="使用的模型版本")
+    parser.add_argument("--export", type=Path, help="把每檔預測另存 JSON 至指定資料夾")
+    args = parser.parse_args()
+    version = snapshot.revision(args.run) if args.export else None
+    results = infer(args.symbols, args.run, args.quotes)
+    if args.export:
+        args.export.mkdir(parents=True, exist_ok=True)
+        for doc in snapshots(results, args.run, version):
+            content = snapshot.encode(doc)
+            stamp = pd.Timestamp(doc["created_at"]).strftime("%Y%m%dT%H%M%S%fZ")
+            path = args.export / f"{doc['symbol']}_{args.run}_{stamp}.json"
+            with path.open("x", encoding="utf-8") as file:
+                file.write(content)
+            print(f"已匯出 {path}")
+    for info, q, up in results:
         print(f"\n{info['symbol']}　{info['day']:%Y-%m-%d} 收盤 {info['close']:,.2f}")
         print("開盤前報價：" + ("、".join(f"{n} {np.expm1(move):+.2%}" for n, move in info["quotes"].items()) or "沒有"))
         if info["waiting"]:

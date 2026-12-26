@@ -5,6 +5,7 @@ description = "微調 Kronos，預測台美股 K 線與趨勢"
 requires-python = ">=3.11"
 dependencies = [
     "pandas>=2.2",
+    "exchange-calendars>=4.13.2,<5",
     "numpy>=1.26",
     "pyyaml>=6.0",
     "pyarrow>=15.0",
@@ -32,3 +33,6 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.setuptools.package-data]
+"quant_trader.dashboard" = ["static/*"]
