@@ -212,7 +212,10 @@ def infer(symbols, run, pairs=()):
             raise ValueError(f"還沒有 {'、'.join(early)} 或大盤今天的開盤價；開盤前請用 {CFG['live']} 版")
         infos = [info | dict(quotes={}) for info in infos]  # 這個版本只看開盤價，不看報價
     window, stamp, x, market = (torch.as_tensor(np.stack(part), device=device) for part in zip(*arrays))
-    quantiles, chance = restore(run, LIVE).to(device).infer(window, stamp.long(), x, market)
+    model = restore(run, LIVE).to(device)
+    if x.shape[-1] != len(model.center):
+        raise ValueError(f"{run} 的權重是用舊的輸入項目訓練的；請先重跑 panel 與 train")
+    quantiles, chance = model.infer(window, stamp.long(), x, market)
     return list(zip(infos, quantiles, chance, strict=True))
 
 

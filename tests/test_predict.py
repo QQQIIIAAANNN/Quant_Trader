@@ -52,15 +52,26 @@ def test_live_inputs_equal_the_training_sample(monkeypatch, opened):
     np.testing.assert_array_equal(stamp, panel.stamps(frame.index[today + 1 - panel.CONTEXT : today + 1]))
 
 
+def fake_model(monkeypatch, infos, inputs):
+    """假的模型與輸入；模型是用 inputs 個輸入項目訓練的，現在每檔有 1 個。"""
+    model = SimpleNamespace(center=np.zeros(inputs), infer=lambda *_: (["分位數"], ["機率"]))
+    monkeypatch.setattr(predict, "inputs", lambda symbol, *_: ((np.zeros(1),) * 4, infos[symbol]))
+    monkeypatch.setattr(predict, "restore", lambda *_: SimpleNamespace(to=lambda _: model))
+
+
 def test_opened_version_waits_for_the_opening_price(monkeypatch):
     infos = dict(AAPL=dict(symbol="AAPL", opened=True, quotes=dict(AAPL=0.01)), NVDA=dict(symbol="NVDA", opened=False, quotes={}))
-    model = SimpleNamespace(to=lambda _: SimpleNamespace(infer=lambda *_: (["分位數"], ["機率"])))
-    monkeypatch.setattr(predict, "inputs", lambda symbol, *_: ((np.zeros(1),) * 4, infos[symbol]))
-    monkeypatch.setattr(predict, "restore", lambda *_: model)
+    fake_model(monkeypatch, infos, inputs=1)
     monkeypatch.setitem(CFG["runs"], "after", dict(opened=True))
     assert predict.infer(["AAPL"], "after")[0][0]["quotes"] == {} and predict.infer(["AAPL"], "features")[0][0]["quotes"]
     with pytest.raises(ValueError, match="NVDA"):
         predict.infer(["AAPL", "NVDA"], "after")
+
+
+def test_weights_trained_on_other_inputs_are_refused(monkeypatch):
+    fake_model(monkeypatch, dict(AAPL=dict(symbol="AAPL", opened=False, quotes={})), inputs=2)
+    with pytest.raises(ValueError, match="train"):
+        predict.infer(["AAPL"], "features")
 
 
 def test_taiwan_quotes_come_from_futures_and_the_command(monkeypatch):
