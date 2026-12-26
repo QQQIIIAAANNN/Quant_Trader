@@ -10,22 +10,24 @@ from helpers import bars, quoted  # noqa: E402
 from quant_trader.config import FORECAST as CFG  # noqa: E402
 from quant_trader.data.quotes import INDEX  # noqa: E402
 from quant_trader.forecast import panel, predict  # noqa: E402
-from quant_trader.forecast.features import clean, features, market_state  # noqa: E402
+from quant_trader.forecast.features import OPENED, clean, features, market_state  # noqa: E402
 from quant_trader.forecast.peers import peer_moves  # noqa: E402
 
 REPORTS = ["2010-07-20T21:00:00Z", "2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z", "2011-07-18T21:00:00Z"]
 
 
-def test_live_inputs_equal_the_training_sample(monkeypatch):
+@pytest.mark.parametrize("opened", [False, True])
+def test_live_inputs_equal_the_training_sample(monkeypatch, opened):
     settings, today = CFG["markets"]["US"], 400
     names = ["AAPL", settings["calendar"], *settings["closes"], *settings["opens"]]
     full = {name: bars(seed) for seed, name in enumerate(names)}
     following = full["AAPL"].index[today + 1]
 
     def known(name):
-        """今天收盤後、下次開盤前看得到的行情：亞股多一天，歐股多一個開盤價。"""
-        frame = full[name].iloc[: today + 1 + (name in settings["closes"] + settings["opens"])].copy()
-        if name in settings["opens"]:
+        """今天收盤後看得到的行情：亞股多一天，歐股多一個開盤價；開盤後個股與大盤也多一個開盤價。"""
+        started = settings["opens"] + ["AAPL", settings["calendar"]] * opened
+        frame = full[name].iloc[: today + 1 + (name in settings["closes"] + started)].copy()
+        if name in started:
             frame.loc[following, ["high", "low", "close", "volume"]] = np.nan
         return frame
 
@@ -35,18 +37,30 @@ def test_live_inputs_equal_the_training_sample(monkeypatch):
     monkeypatch.setattr(predict, "fetch_reports", lambda symbol, since: REPORTS[:3])
     monkeypatch.setattr(predict, "next_report", lambda symbol: REPORTS[3:])
     (window, stamp, x, market), info = predict.inputs(
-        "AAPL", known, lambda _, name: moves[name][:following].drop(columns="peer"), lambda *_: peers[:following]
+        "AAPL", known, lambda _, name: moves[name][:following].drop(columns=["peer", "open"]), lambda *_: peers[:following]
     )
 
     frame = clean(full["AAPL"])
     whole = features(frame, market_state("US", full.get, quotes=moves.get), "US", REPORTS, moves["AAPL"])
+    whole[OPENED] *= opened  # 開盤前看不到開盤價
     rows, *_ = panel.samples(frame, whole)
     assert today in rows and info["day"] == frame.index[today] and predict.MARKETS[market] == "US"
     assert info["waiting"] == [] and list(info["quotes"]) == [settings["calendar"], "AAPL"]
-    assert whole.quote_own.iloc[today] == 1
+    assert whole.quote_own.iloc[today] == 1 and info["opened"] == opened
     np.testing.assert_allclose(x[0], whole.iloc[today], rtol=1e-5, atol=1e-6)
     np.testing.assert_array_equal(window, frame[panel.FIELDS].iloc[today + 1 - panel.CONTEXT : today + 1].to_numpy(np.float32))
     np.testing.assert_array_equal(stamp, panel.stamps(frame.index[today + 1 - panel.CONTEXT : today + 1]))
+
+
+def test_opened_version_waits_for_the_opening_price(monkeypatch):
+    infos = dict(AAPL=dict(symbol="AAPL", opened=True, quotes=dict(AAPL=0.01)), NVDA=dict(symbol="NVDA", opened=False, quotes={}))
+    model = SimpleNamespace(to=lambda _: SimpleNamespace(infer=lambda *_: (["分位數"], ["機率"])))
+    monkeypatch.setattr(predict, "inputs", lambda symbol, *_: ((np.zeros(1),) * 4, infos[symbol]))
+    monkeypatch.setattr(predict, "restore", lambda *_: model)
+    monkeypatch.setitem(CFG["runs"], "after", dict(opened=True))
+    assert predict.infer(["AAPL"], "after")[0][0]["quotes"] == {} and predict.infer(["AAPL"], "features")[0][0]["quotes"]
+    with pytest.raises(ValueError, match="NVDA"):
+        predict.infer(["AAPL", "NVDA"], "after")
 
 
 def test_taiwan_quotes_come_from_futures_and_the_command(monkeypatch):

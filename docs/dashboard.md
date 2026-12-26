@@ -33,7 +33,7 @@ PYTHONPATH=src python -m quant_trader.dashboard --open
 
 1. 依 [README](../README.md) 準備完整推論環境、資料與權重。平台不執行訓練。
 2. 「模型管理」會依 `config/forecast.yaml` 的 `runs` 列出支援直接推論的版本。選好股票後按「執行預測」，會呼叫和原指令相同的 `forecast.predict.infer` 並入庫。每次重新讀取權重，以權重檔 SHA-256 前 16 碼辨識版本。
-3. 同架構可換用相容的 `reports/forecast/<run>/live/model.pt`。建議保留舊權重以便重跑。新名稱需先在 `runs` 登記，改預設則調整 `live`。改設定後重啟。原始生成式實驗 `generative` 沒有直接輸出這組機率，未列入。
+3. 同架構可換用相容的 `reports/forecast/<run>/live/model.pt`。建議保留舊權重以便重跑。新名稱需先在 `runs` 登記，改預設則調整 `live`。改設定後重啟。原始生成式實驗 `generative` 沒有直接輸出這組機率，未列入。`opened` 只能在盤中執行，以實際開盤價重新預測，不計入開盤前的實績。
 4. 檢查項目包含本機權重、`data/forecast/{市場}_gaps.parquet`、美股的 `US.npz` 及 PyTorch。推論仍需要資料來源連線及完整環境。若變更輸入欄位或標準化方式，權重與資料版本須一起更新。
 
 ### 從另一台電腦匯入

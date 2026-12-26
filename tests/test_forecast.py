@@ -8,7 +8,7 @@ torch = pytest.importorskip("torch")
 
 from helpers import bars, build  # noqa: E402
 from quant_trader.forecast import evaluate, generate, network, panel, train  # noqa: E402
-from quant_trader.forecast.features import OPENING, QUOTES  # noqa: E402
+from quant_trader.forecast.features import OPENED, OPENING, QUOTES  # noqa: E402
 
 
 def test_targets_are_future_bars_scaled_by_known_volatility():
@@ -229,6 +229,25 @@ def test_dropped_inputs_have_no_effect(store, monkeypatch):
         changed = x.clone()
         changed[..., list(store.columns).index(name)] += 1
         assert torch.equal(model(window, stamp, x, market)[0], model(window, stamp, changed, market)[0]) == same
+
+
+@pytest.mark.parametrize("run, unseen, seen", [("features", OPENED, QUOTES), ("opened", QUOTES, OPENED)])
+def test_only_the_opened_version_sees_the_opening_price(store, monkeypatch, run, unseen, seen):
+    monkeypatch.setitem(train.CFG["periods"], "small", dict(train=store.day[np.isfinite(store.y).all(axis=1)].max()))
+    model = train.create(run, "small", store).eval()
+    torch.nn.init.normal_(model.head.weight, std=0.1)
+    window, stamp, x, market = store.batch(np.arange(4))[0]
+    for names, same in ((unseen, True), (seen, False)):
+        changed = x.clone()
+        changed[..., np.isin(store.columns, names)] += 1
+        assert torch.equal(model(window, stamp, x, market)[0], model(window, stamp, changed, market)[0]) == same
+
+
+def test_opened_version_starts_from_the_opening_price(store, monkeypatch):
+    monkeypatch.setitem(train.CFG["periods"], "small", dict(train=store.day[np.isfinite(store.y).all(axis=1)].max()))
+    known = np.flatnonzero(store.x[:, list(store.columns).index("open_known")])
+    quantiles, _ = train.create("opened", "small", store).predict(store, known)
+    np.testing.assert_allclose(quantiles[:, 0], store.y[known, 0, None].repeat(len(network.TAUS), 1), atol=1e-4)
 
 
 def test_noise_is_added_only_while_training(store, rows, stats):

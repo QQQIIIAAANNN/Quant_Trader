@@ -20,18 +20,19 @@ def bars(seed=0, n=N):
 
 def state(index, seed=9):
     """假的大盤狀態，欄位與 market_state 相同；大盤報價從第 300 天開始才有。"""
-    names = ["index_return", "quote", "after", "own", "lead"]
-    out = pd.DataFrame(np.random.default_rng(seed).normal(0, 0.1, (len(index), len(names))), index, names)
+    names, rng = ["index_return", "quote", "after", "own", "lead"], np.random.default_rng(seed)
+    out = pd.DataFrame(rng.normal(0, 0.1, (len(index), len(names))), index, names)
     out.iloc[:300, names.index("quote")] = np.nan
     following = index[1:].append(index[-1:] + pd.offsets.BDay())
-    return out.assign(days_to_next=(following - index).days)
+    return out.assign(open=rng.normal(0, 0.1, len(index)), days_to_next=(following - index).days)
 
 
 def quoted(raw, first=400):
-    """假的報價：開盤前的貼近實際開盤、都是剛成交的，前一晚盤後的與其他股票推估的差得多一些；從第 first 天開始才有。"""
+    """實際開盤與假的報價：開盤前的貼近開盤、都是剛成交的，前一晚盤後的與其他股票推估的差得多一些；第 first 天起才有報價。"""
     gap, rng = np.log(raw.open / raw.close.shift()), np.random.default_rng(5)
     move, after = gap + rng.normal(0, 0.002, len(raw)), gap.shift(-1) + rng.normal(0, 0.004, len(raw))
-    return pd.DataFrame(dict(move=move, after=after, age=0.0, peer=gap + rng.normal(0, 0.004, len(raw)))).iloc[first:]
+    quotes = pd.DataFrame(dict(move=move, after=after, age=0.0, peer=gap + rng.normal(0, 0.004, len(raw))))
+    return quotes.iloc[first:].reindex(raw.index).assign(open=gap)
 
 
 def build(raw, quotes=None):

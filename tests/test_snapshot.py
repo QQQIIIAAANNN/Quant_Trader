@@ -26,6 +26,7 @@ def test_cli_and_file_use_same_values(monkeypatch, tmp_path, capsys):
         vol=0.02,
         waiting=["^N225"],
         quotes={"^TWII": np.log(1.03)},
+        opened=False,
     )
     q = np.tile(np.linspace(-1, 1, 9), (len(predict.TARGETS), 1))
     up = np.array([0.6, 0.7, 0.8, 0.4, 0.45, 0.5])

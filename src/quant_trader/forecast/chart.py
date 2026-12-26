@@ -8,7 +8,7 @@ import json
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import resolve_path
-from quant_trader.forecast.train import LIVE, REPORTS
+from quant_trader.forecast.train import LIVE, REPORTS, settings
 
 PANEL, HEIGHT, GAP = 160, 200, 28  # 每格的寬、高與間距
 LEFT, TOP, BOTTOM, RIGHT = 52, 96, 44, 16
@@ -21,7 +21,7 @@ def text(x, y, content, size=12, fill=MUTED, anchor="start", weight=400):
 
 
 def panel(left, title, history, low):
-    """單一期間：損失以第 0 輪（只用歷史波動推估）為 100。"""
+    """單一期間：損失以第 0 輪（還沒訓練的對照）為 100。"""
     share = {name: [100 * h[name] / history[0][name] for h in history] for name in LINES}
     last = history[-1]["epoch"]
 
@@ -43,11 +43,11 @@ def panel(left, title, history, low):
     return parts, height
 
 
-def draw(histories):
-    """histories：每段檢查期的名稱 → 訓練紀錄。"""
+def draw(histories, start):
+    """histories：每段檢查期的名稱 → 訓練紀錄；start：當作 100 的對照。"""
     lowest = min(100 * h[name] / rows[0][name] for rows in histories.values() for h in rows for name in LINES)
     low, width = int(lowest), LEFT + len(histories) * (PANEL + GAP) - GAP + RIGHT
-    parts = [text(LEFT, 22, "損失（只用歷史波動推估 = 100）")]
+    parts = [text(LEFT, 22, f"損失（{start} = 100）")]
     for k, (title, history) in enumerate(histories.items()):
         shapes, height = panel(LEFT + k * (PANEL + GAP), title, history, low)
         parts += shapes
@@ -71,7 +71,8 @@ def main():
             first, last = (str(d)[:7].replace("-", "/") for d in dates["check"])
             histories[f"{first}–{last}"] = json.loads(path.read_text(encoding="utf-8"))
     out = resolve_path(f"docs/loss_{run}.svg")
-    out.write_text(draw(histories), encoding="utf-8", newline="\n")
+    start = "開盤價加歷史波動" if settings(run)["opened"] else "只用歷史波動推估"
+    out.write_text(draw(histories, start), encoding="utf-8", newline="\n")
     print(out)
 
 

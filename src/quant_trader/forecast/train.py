@@ -3,7 +3,8 @@
     python -m quant_trader.forecast.train features                     # 每段期間各訓練一次
     python -m quant_trader.forecast.train generative adapted --periods 2022
 
-輪數固定，不用檢查期的結果挑輪次；每輪以同一把尺記錄訓練樣本與檢查期的損失，第 0 輪是只用歷史波動推估。
+輪數固定，不用檢查期的結果挑輪次；每輪以同一把尺記錄訓練樣本與檢查期的損失，第 0 輪是只用歷史波動推估，
+開盤後的版本則是開盤價加歷史波動，才不會把已知的跳空算成進步。
 每輪結束存檔，中斷後重跑同一指令會接續。輸出在 reports/forecast/{版本}/{期間}/。
 """
 
@@ -18,7 +19,7 @@ from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import resolve_path
-from quant_trader.forecast.features import OPENING, QUOTES
+from quant_trader.forecast.features import OPENED, OPENING, QUOTES
 from quant_trader.forecast.generate import Generator
 from quant_trader.forecast.network import TAUS, Forecaster, Store
 from quant_trader.forecast.panel import OUT, TARGETS
@@ -93,7 +94,7 @@ def create(run, period, store):
     if s["arm"] == "generative":
         return Generator(s["model"]).to(store.device)
     rows = store.before(CFG["periods"][period]["train"], s["pool"])
-    x, dropped = store.x[rows], np.isin(store.columns, s["drop"])
+    x, dropped = store.x[rows], np.isin(store.columns, [*s["drop"], *(QUOTES if s["opened"] else OPENED)])
     scale = np.where(dropped, np.inf, x.std(axis=0) + 1e-6)  # 拿掉的輸入標準化後固定是 0
     opening, quoted = (np.isin(store.columns, names) & ~dropped for names in (OPENING, QUOTES))
     stats = (*baseline(store, rows, opening), x.mean(axis=0), scale, opening, quoted)
@@ -139,7 +140,8 @@ def fit(run, period, store):
             part.load_state_dict(state[name])
         history = state["history"]
     else:
-        start = model if s["arm"] == "generative" else historical(store, store.before(dates["train"]))  # 逐根生成的損失是另一把尺
+        own = s["arm"] == "generative" or s["opened"]  # 逐根生成的損失是另一把尺
+        start = model if own else historical(store, store.before(dates["train"]))
         history = [dict(epoch=0) | losses(start)]
     print(run, period, "訓練樣本", len(rows), "起點損失", history[0], flush=True)
     for epoch in range(len(history), s["epochs"] + 1):

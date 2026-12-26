@@ -19,7 +19,7 @@ from quant_trader.data.market import PRICE_COLUMNS
 from quant_trader.data.quotes import quotes_for
 from quant_trader.data.reports import reports_for
 from quant_trader.data.universe import bars_for, symbols
-from quant_trader.forecast.features import clean, features, market_state
+from quant_trader.forecast.features import clean, features, market_state, opening_gap
 from quant_trader.forecast.peers import peer_moves
 
 OUT = resolve_path("data/forecast")
@@ -53,10 +53,8 @@ def stamps(index):
     return np.stack([index.minute, index.hour, index.day_of_week, index.day, index.month], axis=1).astype(np.int8)
 
 
-def opening_gap(symbol):
-    """每天開盤相對前一個收盤的漲跌；跨段的不算。"""
-    frame = clean(bars_for(symbol))
-    return (np.log(frame.open) - np.log(frame.close.shift())).where(frame.segment == frame.segment.shift())
+def gaps_of(symbol):
+    return opening_gap(clean(bars_for(symbol)))
 
 
 def gaps_path(market):
@@ -69,7 +67,7 @@ def prepare(symbol, peer, market, state):
     frame = clean(bars_for(symbol))
     if len(frame) <= CONTEXT + LAST:
         return None
-    quotes = quotes_for(symbol).join(peer.rename("peer"), how="outer")
+    quotes = quotes_for(symbol).join([peer.rename("peer"), opening_gap(frame).rename("open")], how="outer")
     x = features(frame, state, market, reports_for(symbol), quotes)
     rows, y, end, vol = samples(frame, x)
     return dict(
@@ -102,7 +100,7 @@ def build(market):
     OUT.mkdir(parents=True, exist_ok=True)
     names = [*symbols(market), settings["calendar"]]
     with ProcessPoolExecutor(WORKERS) as pool:
-        gaps = pd.DataFrame(dict(zip(names, pool.map(opening_gap, names, chunksize=20))), state.index, dtype=np.float32)
+        gaps = pd.DataFrame(dict(zip(names, pool.map(gaps_of, names, chunksize=20))), state.index, dtype=np.float32)
         gaps.to_parquet(gaps_path(market))
         peers = peer_moves(gaps, pd.DataFrame({name: quotes_for(name).move for name in names}))
         job = partial(prepare, market=market, state=state)

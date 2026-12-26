@@ -52,6 +52,7 @@ train:                   # 所有版本的預設，runs 可逐項覆寫
   dropout: 0.3           # 輸出層
   noise: 0.2             # 訓練時加在數值特徵上的雜訊
   hide: 0.5              # 訓練時遮住開盤前報價的樣本比例，讓同一個模型在有無報價時都能用
+  opened: false          # true：開盤後才預測，以實際開盤價取代報價；false：看不到開盤價
   direction_weight: 0.2
   pool: wide
   init: null
@@ -63,6 +64,7 @@ train:                   # 所有版本的預設，runs 可逐項覆寫
 # drop：拿掉的輸入；no_ 開頭的版本用來檢驗每組輸入的貢獻
 runs:
   features: &numeric {arm: features, pool: core, batch: 8192, span: 1, steps: 50, epochs: 24, ema: 0.99, lr_head: 1.0e-3, weight_decay: 0.5}
+  opened: {<<: *numeric, opened: true}   # features 的開盤後版本
   generative: {arm: generative, lr_backbone: 5.0e-5, epochs: 10}
   adapted: {arm: tuned, init: generative}
   scratch: {arm: scratch, lr_backbone: 2.0e-4}

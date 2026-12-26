@@ -6,6 +6,7 @@
     python -m quant_trader.forecast.evaluate features generative --periods 2022 --step 10   # 抽樣版本較慢，減少日期
 
 K 線：分位數損失與中位數誤差相對「歷史波動基準」的改善、80% 區間涵蓋率。
+開盤後的版本另外和「開盤價加歷史波動」比較，才看得出模型在已知的跳空之外有多少貢獻。
 趨勢：上漲與相對強弱機率的 AUC、上漲機率的 Brier 改善、漲跌命中率（全部與信心最高一成），
 與每日同市場排序相關（Rank IC）。
 差異的 95% 區間以日期區塊重抽，因為同日股票與相鄰日期的結果高度相關。
@@ -20,7 +21,7 @@ import torch
 from quant_trader.config import FORECAST as CFG
 from quant_trader.forecast.network import TAUS, pinball
 from quant_trader.forecast.panel import CLOSES, HORIZONS, OUT, TARGETS
-from quant_trader.forecast.train import REPORTS, baseline, load_store, restore
+from quant_trader.forecast.train import REPORTS, baseline, create, load_store, restore, settings
 
 BLOCK = 20  # 交易日；和最長的預測天數相同
 DRAWS = 1000
@@ -133,6 +134,10 @@ def evaluate(period, runs, store, step, name):
             table[market, run] = score(day, y, store.trend[part], q, up, base[m], prior[m], step)
         for run in runs[1:]:
             gaps[market, f"{run} 對 {runs[0]}"] = compare(day, y, results[runs[0]], results[run], step)
+        for run in runs:
+            if settings(run)["opened"]:
+                start = create(run, period, store).predict(store, part)
+                gaps[market, f"{run} 對 開盤價加歷史波動"] = compare(day, y, start, results[run], step)
         print(period, market, "樣本", len(part), "日期", len(np.unique(day)))
     return pd.DataFrame(table).T, pd.DataFrame(gaps)
 

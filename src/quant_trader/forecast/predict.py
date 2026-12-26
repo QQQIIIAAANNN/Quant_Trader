@@ -6,13 +6,14 @@
 起點是最近一個已收盤的交易日，並納入其他市場到執行當下的隔夜走勢，因此越接近開盤越準。
 開盤前的報價會自動抓取：美股是盤前價，台股是台指期與個股期貨。同類股一起跳空時，沒有報價的股票也會跟著修正。
 沒有期貨的台股可以自己填試撮價相對前一日收盤的漲跌幅（%），填的優先；台指期的代號是 TX。
+開盤後加上 --run opened，改從實際開盤價預測；Yahoo 的台股行情約晚 20 分鐘。
 """
 
 import argparse
 import functools
 import logging
-from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -30,7 +31,7 @@ from quant_trader.forecast.features import clean, features, market_state
 from quant_trader.forecast.network import TAUS
 from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, OUT, TARGETS, gaps_path, stamps
 from quant_trader.forecast.peers import peer_moves
-from quant_trader.forecast.train import LIVE, restore
+from quant_trader.forecast.train import LIVE, restore, settings
 
 MARKETS = list(CFG["markets"])
 FIELD_NAMES = dict(open="開盤", high="最高", low="最低", close="收盤")
@@ -146,6 +147,11 @@ def peers_until(market, following, today):
     return peer_moves(gaps, quotes)
 
 
+def opening_move(bars, following):
+    """已經開盤時，開盤價相對前一個收盤的漲跌；還沒開盤是 NaN。"""
+    return np.log(bars.open.reindex([following]) / bars.close.dropna().iloc[-1]).rename("open")
+
+
 def inputs(symbol, load, quotes, peers):
     """最近一個收盤日的模型輸入，與換算價格需要的資訊；計算方式和訓練樣本相同。
 
@@ -161,14 +167,16 @@ def inputs(symbol, load, quotes, peers):
     day = frame.index[-1]
     reports = report_times(symbol, day) if market == "US" else []
     peer = peers(market, following).reindex(columns=[symbol]).set_axis(["peer"], axis=1)
-    x = features(frame, state, market, reports, known[symbol].join(peer, how="outer")).iloc[-1]
+    now = known[symbol].join([peer, opening_move(load(symbol), following)], how="outer")
+    x = features(frame, state, market, reports, now).iloc[-1]
     window = frame.iloc[-CONTEXT:]
     if len(window) < CONTEXT or window.segment.nunique() > 1 or x.isna().any():
         raise ValueError(f"{symbol} 近期連續行情不足 {CONTEXT} 日，無法預測")
     arrays = (window[FIELDS].to_numpy(np.float32), stamps(window.index), x.to_numpy(np.float32)[None], MARKETS.index(market))
     late, seen = waiting(market, day, following, load), {n: q.move.get(following, np.nan) for n, q in known.items()}
     seen = {n: move for n, move in seen.items() if np.isfinite(move)}
-    return arrays, dict(symbol=symbol, day=day, close=window.close.iloc[-1], vol=np.exp(x.vol20), waiting=late, quotes=seen)
+    info = dict(symbol=symbol, day=day, close=window.close.iloc[-1], vol=np.exp(x.vol20), waiting=late, quotes=seen)
+    return arrays, info | dict(opened=bool(x.open_known))
 
 
 def bars_table(info, quantiles):
@@ -199,6 +207,10 @@ def infer(symbols, run, pairs=()):
         return peers_until(market, following, others_quotes(market, following, taiwan, quotes))
 
     arrays, infos = zip(*(inputs(symbol, load, quotes, peers) for symbol in symbols))
+    if settings(run)["opened"]:
+        if early := [info["symbol"] for info in infos if not info["opened"]]:
+            raise ValueError(f"還沒有 {'、'.join(early)} 或大盤今天的開盤價；開盤前請用 {CFG['live']} 版")
+        infos = [info | dict(quotes={}) for info in infos]  # 這個版本只看開盤價，不看報價
     window, stamp, x, market = (torch.as_tensor(np.stack(part), device=device) for part in zip(*arrays))
     quantiles, chance = restore(run, LIVE).to(device).infer(window, stamp.long(), x, market)
     return list(zip(infos, quantiles, chance, strict=True))
@@ -231,7 +243,10 @@ def main():
             print(f"已匯出 {path}")
     for info, q, up in results:
         print(f"\n{info['symbol']}　{info['day']:%Y-%m-%d} 收盤 {info['close']:,.2f}")
-        print("開盤前報價：" + ("、".join(f"{n} {np.expm1(move):+.2%}" for n, move in info["quotes"].items()) or "沒有"))
+        if not settings(args.run)["opened"]:
+            print("開盤前報價：" + ("、".join(f"{n} {np.expm1(move):+.2%}" for n, move in info["quotes"].items()) or "沒有"))
+            if info["opened"]:
+                print("今天已經開盤，加上 --run opened 改從實際開盤價預測較準")
         if info["waiting"]:
             print(f"這次沒有納入：{'、'.join(info['waiting'])}；除非休市，等它們更新後再預測較準")
         print(bars_table(info, q).to_string())

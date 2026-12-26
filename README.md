@@ -43,19 +43,25 @@ python -m quant_trader.forecast.predict 2330.TW 8299.TWO --quotes 8299.TWO=1.5
 
 沒有報價也能預測：台股 08:20 以後，美股 18:15 以後，其他市場的走勢已經齊全。
 
+開盤後可以再預測一次，改從實際開盤價出發，當天高低收更準。美股開盤後即可，台股約 09:20 以後（Yahoo 的台股行情晚 20 分鐘）：
+
+```bash
+python -m quant_trader.forecast.predict AAPL --run opened
+```
+
 ## 訓練
 
 ```bash
 python -m quant_trader.forecast.download
 python -m quant_trader.forecast.panel
-python -m quant_trader.forecast.train features
-python -m quant_trader.forecast.evaluate features
+python -m quant_trader.forecast.train features opened
+python -m quant_trader.forecast.evaluate features opened
 python -m quant_trader.forecast.chart features
 ```
 
 - `download`：行情、報價與美股財報日，可中斷，重跑會接續。第一次會另外讀取約 2.4 GB 的美股分鐘行情。已下市的台股與期貨來自 FinMind，設定環境變數 `FINMIND_TOKEN` 會快很多。
 - `panel`：整理成訓練樣本。
-- `train`：每段期間各訓練一次；`--periods live` 只更新預測指令用的模型。
+- `train`：`features` 是開盤前的版本，`opened` 是開盤後的版本，每段期間各訓練一次；`--periods live` 只更新預測指令用的模型。
 - `evaluate`：各段期間的精準度；加 `--early` 是還沒有開盤前報價時的成績。
 - `chart`：損失曲線。
 
