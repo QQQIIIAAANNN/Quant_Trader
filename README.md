@@ -5,7 +5,16 @@
 - [微調 Kronos 的實驗紀錄](docs/kronos_finetune.md)、[更早的 Kronos 實驗](docs/kronos_history.md)
 - 選股、交易策略與模擬盤已停止，程式與文件在 [legacy/](legacy/README.md)
 
-## 安裝
+## 預測平台
+
+Windows 安裝 Python 3.11 以上後，雙擊 `scripts\dashboard.bat`。第一次會安裝看盤需要的套件。只看行情或匯入預測不需要顯示卡。
+
+- 日、週、月 K 線與歷史分布，台美股共用本機 SQLite。
+- 「模型管理」可執行本機模型，或讀取另一台電腦匯出的 JSON。切換版本時會保留各次產生時間、基準價與盤前報價。
+- 「預測驗證」追蹤第 1、5、20 日實績，排除開盤後才入庫的預測。
+- [操作說明、換模型、預測檔格式與現股盤前記錄](docs/dashboard.md)
+
+## 完整安裝與訓練環境
 
 Windows，需要 NVIDIA 顯示卡。
 
@@ -18,6 +27,7 @@ scripts\setup.bat
 ```bash
 .venv\Scripts\activate
 python -m quant_trader.forecast.predict 2330.TW AAPL
+python -m quant_trader.forecast.predict 2330.TW AAPL --export reports/outbox
 ```
 
 越接近開盤越準，開盤前的報價最有幫助（台北時間）：
