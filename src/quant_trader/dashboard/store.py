@@ -30,6 +30,11 @@ class Store:
                     source TEXT NOT NULL, doc TEXT NOT NULL,
                     UNIQUE(symbol, model, revision, created)
                 );
+                CREATE TABLE IF NOT EXISTS outcomes (
+                    forecast_id INTEGER NOT NULL REFERENCES forecasts(id),
+                    horizon INTEGER NOT NULL, day TEXT NOT NULL, actual REAL NOT NULL, observed TEXT NOT NULL,
+                    PRIMARY KEY(forecast_id, horizon)
+                );
             """)
 
     def connect(self):
@@ -103,9 +108,36 @@ class Store:
             ).fetchall()
         return [dict(id=i, received=received, source=source, doc=json.loads(doc)) for i, received, source, doc in rows]
 
+    def settle(self, symbol, records, bars):
+        """第一次核對成功就保存結果，之後還原價變動不回寫已公布的成績。"""
+        if not records:
+            return []
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            known = {
+                (i, h): (day, actual)
+                for i, h, day, actual in db.execute(
+                    """SELECT forecast_id, horizon, day, actual FROM outcomes JOIN forecasts ON id=forecast_id
+                   WHERE symbol=?""",
+                    (symbol,),
+                )
+            }
+            scores = review(records, bars, market.market_of(symbol), known)
+            observed = datetime.now(UTC).isoformat()
+            new = [
+                (r["id"], t["days"], o["day"], o["actual"], observed)
+                for r in records
+                if not r["excluded"]
+                for t, o in zip(r["doc"]["targets"], r["outcomes"])
+                if o["actual"] is not None and (r["id"], t["days"]) not in known
+            ]
+            db.executemany("INSERT INTO outcomes VALUES(?,?,?,?,?)", new)
+            return scores
 
-def review(records, bars, name):
+
+def review(records, bars, name, settled=None):
     """只計入隔日開盤前發出且已入庫的最後一筆。基準價格改變或日線缺漏就暫停計分。"""
+    settled = settled or {}
     prices = {b["day"]: b["close"] for b in bars}
     used = set()
     scores = {}
@@ -122,22 +154,26 @@ def review(records, bars, name):
             reason = "已採較晚的盤前版本"
         else:
             used.add(key)
-            if not aligned:
+            if not aligned and (item["id"], 1) not in settled:
                 reason = "基準價不符或缺少行情"
+        item["aligned"] = aligned
         item["excluded"] = reason
         dates = future.index.strftime("%Y-%m-%d").tolist()
         item["outcomes"] = []
         for row in doc["targets"]:
             h = row["days"]
             actual = prices[dates[h - 1]] if aligned and all(d in prices for d in dates[:h]) else None
-            item["outcomes"].append(dict(day=dates[h - 1], actual=actual))
+            target, actual = settled.get((item["id"], h), (dates[h - 1], actual))
+            item["outcomes"].append(dict(day=target, actual=actual))
             if reason or actual is None or h not in snapshot.TRENDS:
                 continue
             entry = scores.setdefault(
-                (*key[:2], h), dict(model=key[0], revision=key[1], days=h, n=0, hits=0, covered=0, error=0.0)
+                (*key[:2], h), dict(model=key[0], revision=key[1], days=h, n=0, hits=0, covered=0, error=0.0, brier=0.0)
             )
             entry["n"] += 1
-            entry["hits"] += int((row["up"] > 0.5) == (actual > prices[day]))
+            rose = actual > doc["close"]
+            entry["hits"] += int((row["up"] > 0.5) == rose)
+            entry["brier"] += (row["up"] - int(rose)) ** 2
             entry["covered"] += int(row["p10"] <= actual <= row["p90"])
             entry["error"] += abs(row["close"] / actual - 1)
     return list(scores.values())

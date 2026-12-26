@@ -212,3 +212,17 @@ def test_run_uses_existing_predictor_and_tracks_checkpoint(store, monkeypatch, t
     assert saved["doc"]["targets"][0]["up"] == pytest.approx(0.6)
     with pytest.raises(ValueError):
         server.run_model(store, "0050.TW", "features")
+
+
+def test_settled_scores_survive_later_price_adjustments(store):
+    store.save(example(), now=BEFORE)
+    records = store.records("2330.TW")
+    first = store.settle("2330.TW", records, bars()[:2])
+    assert len(first) == 1 and first[0]["brier"] == pytest.approx(0.45**2)
+    changed = [b | {"close": b["close"] / 2} for b in bars()]
+    reopened = Store(store.path)
+    assert reopened.settle("2330.TW", records, changed) == first
+    assert records[0]["outcomes"][0]["actual"] == 101
+    assert records[0]["outcomes"][4]["actual"] is None
+    assert reopened.settle("2330.TW", records, []) == first
+    assert len(reopened.settle("2330.TW", records, bars())) == 3

@@ -13,7 +13,7 @@ from quant_trader.config import FORECAST, resolve_path
 from quant_trader.forecast import snapshot
 
 from . import market
-from .store import Store, review
+from .store import Store
 
 STATIC = Path(__file__).parent / "static"
 ASSETS = {
@@ -87,7 +87,7 @@ def view(store, symbol, refresh=False):
         models=options(symbol),
         records=records,
         saved=store.saved_symbols(),
-        scores=review(records, bars, name),
+        scores=store.settle(symbol, records, bars),
         benchmark=symbol in market.BENCHMARKS,
     )
     return data

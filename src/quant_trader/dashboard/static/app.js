@@ -155,15 +155,14 @@ function showForecast() {
   const record = records.find((r) => r.id === sourceId);
   const doc = record?.doc;
   const last = bars.at(-1);
-  const matches = !doc || bars.some((b) => b.day === doc.as_of && Math.abs(b.close / doc.close - 1) <= 0.0001);
+  const matches = !doc || record.aligned;
   const targets = doc ? doc.targets.map((t, i) => ({ ...t, ...record.outcomes[i] })) : reference;
   const anchor = doc?.close ?? last?.close,
     day = doc?.as_of || last?.day;
   const warnings = [data.warning];
   if (last && last.day < data.expected) warnings.push("行情落後，最近應收盤日為 " + data.expected);
-  if (doc && doc.as_of !== last?.day)
-    warnings.push("檢視 " + doc.as_of + " 的預測，圖表只畫到該次基準日。上方報價為最新快取。");
-  if (!matches) warnings.push("基準價與行情不符或缺少歷史，已分開顯示，暫停驗證。");
+  if (doc && doc.as_of !== last?.day) warnings.push("檢視 " + doc.as_of + " 的預測，上方報價為最新快取。");
+  if (!matches) warnings.push("基準價與行情不符或缺少歷史，已分開顯示，僅保留先前核對過的實績。");
   if (record?.excluded) warnings.push("不計分 · " + record.excluded);
   $("warning").textContent = warnings.filter(Boolean).join("　");
   $("warning").hidden = !$("warning").textContent;
@@ -188,6 +187,7 @@ function showForecast() {
   $("detailTitle").textContent = doc ? "每日預測與實績" : "歷史分布換算";
   const point = targets.find((t) => t.days === horizon);
   for (const b of $("horizon").children) b.classList.toggle("active", +b.dataset.value === horizon);
+  compareVersions(record, point);
   const actual = matches && doc ? bars.filter((b) => b.day <= doc.as_of) : bars;
   chart(actual, matches ? targets : [], !doc);
   if (!point) {
@@ -256,18 +256,51 @@ function showForecast() {
       day +
       " 收盤為基準，套用歷史同期間漲跌幅的中位數與第 10、90 百分位數。各欄獨立計算，樣本可能重疊。第 20 日僅提供收盤。";
 }
+function compareVersions(selected, point) {
+  const records = selected
+    ? data.records.filter(
+        ({ doc }) => doc.as_of === selected.doc.as_of && Math.abs(doc.close / selected.doc.close - 1) <= 0.0001,
+      )
+    : [];
+  $("comparison").hidden = records.length < 2;
+  if (records.length < 2) return;
+  $("compareTitle").textContent = selected.doc.as_of + " 基準日 · 第 " + horizon + " 日版本對照";
+  $("compareRows").innerHTML = table(
+    ["模型版本", "產生時間", "收盤中位數", "價差", "上漲機率", "機率差", "狀態", "操作"],
+    records.map((r) => {
+      const t = r.doc.targets.find((x) => x.days === horizon);
+      const diff = t.close - point.close,
+        delta = (t.up - point.up) * 100;
+      const chosen = selected.id === r.id;
+      return row(
+        [
+          r.doc.model + " · " + r.doc.revision,
+          time(r.doc.created_at),
+          num(t.close),
+          chosen ? "—" : signed(diff) + num(diff),
+          pct(t.up),
+          chosen ? "—" : signed(delta) + delta.toFixed(1) + " 個百分點",
+          r.excluded || "已入庫",
+          chosen ? "目前選取" : go(r.id),
+        ],
+        chosen ? "selected" : "",
+      );
+    }),
+  );
+}
 function showReview() {
   $("rule").textContent =
     "僅計入基準日收盤後、下次開盤前已入庫的預測。同版本同日採最後一筆，待目標日收盤後檢驗。上漲機率大於 50% 判上漲，平盤算未上漲。";
   $("scores").innerHTML = data.scores.length
     ? table(
-        ["模型版本", "期間", "樣本數", "方向命中率", "收盤平均絕對百分比誤差", "80% 區間涵蓋率"],
+        ["模型版本", "期間", "樣本數", "方向命中率", "Brier 分數", "收盤平均絕對百分比誤差", "80% 區間涵蓋率"],
         data.scores.map((s) =>
           row([
             s.model + " · " + s.revision,
             s.days + " 日",
             s.n,
             pct(s.hits / s.n),
+            (s.brier / s.n).toFixed(4),
             pct(s.error / s.n),
             pct(s.covered / s.n),
           ]),

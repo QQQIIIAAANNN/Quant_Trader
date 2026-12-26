@@ -75,6 +75,11 @@
             <div id="trends"></div>
           </section>
         </div>
+        <section class="card detail" id="comparison" hidden>
+          <h2 id="compareTitle"></h2>
+          <div class="scroll" id="compareRows"></div>
+          <p class="note">差異以目前選取的預測為基準。產生時間採台北時間，同日不同時刻能取得的報價可能不同。</p>
+        </section>
         <section class="card detail">
           <div class="line"><h2 id="detailTitle"></h2><div class="spacer"></div><button data-go="review" class="action">查看驗證紀錄 <i data-icon="right"></i></button></div>
           <div id="levels" class="scroll"></div>
@@ -82,7 +87,7 @@
         </section>
       </div>
       <div id="review" hidden>
-        <section class="card detail"><h2>各版本實績</h2><p class="note" id="rule"></p><div class="scroll" id="scores"></div></section>
+        <section class="card detail"><h2>各版本實績</h2><p class="note" id="rule"></p><div class="scroll" id="scores"></div><p class="note">Brier 分數是上漲機率與實際結果（上漲為 1，否則為 0）之間的平均平方差，越小越好。各版涵蓋日期可能不同。</p></section>
         <section class="card detail"><div class="line"><h2>預測紀錄</h2><div class="spacer"></div><span class="note">台北時間</span></div><div class="scroll" id="ledger"></div></section>
       </div>
       <div id="models" hidden>
