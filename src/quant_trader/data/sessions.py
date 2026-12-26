@@ -20,7 +20,7 @@ def following_days(market, last, count=20):
     days = schedule(market)
     if last not in days.index:
         raise ValueError("行情基準日不在交易日曆內")
-    following = days.iloc[days.index.get_loc(last) + 1:][:count]
+    following = days.iloc[days.index.get_loc(last) + 1 :][:count]
     if len(following) != count:
         raise ValueError("交易日曆不足，請更新 exchange-calendars")
     return following

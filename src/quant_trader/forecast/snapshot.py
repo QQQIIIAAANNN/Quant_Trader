@@ -44,9 +44,14 @@ def make_snapshot(info, rows, chance, run, version):
     for days, (up, beat) in zip(FORECAST["horizons"], chance.reshape(2, -1).T, strict=True):
         rows[days].update(up=float(up), beat=float(beat))
     return dict(
-        schema=1, symbol=info["symbol"], model=run, revision=version,
-        as_of=info["day"].date().isoformat(), close=float(info["close"]),
-        created_at=datetime.now(UTC).isoformat(), waiting=info["waiting"],
+        schema=1,
+        symbol=info["symbol"],
+        model=run,
+        revision=version,
+        as_of=info["day"].date().isoformat(),
+        close=float(info["close"]),
+        created_at=datetime.now(UTC).isoformat(),
+        waiting=info["waiting"],
         quotes={k: float(np.expm1(v)) for k, v in info["quotes"].items()},
         targets=list(rows.values()),
     )
@@ -75,14 +80,20 @@ def validate(doc):
     _check(isinstance(doc["created_at"], str) and datetime.fromisoformat(doc["created_at"]).tzinfo, "created_at")
     _check(_number(doc["close"]) and doc["close"] > 0, "close")
     _check(type(doc["waiting"]) is list and all(_name(n) for n in doc["waiting"]), "waiting")
-    _check(type(doc["quotes"]) is dict and all(_name(n) and _number(v) and v > -1 for n, v in doc["quotes"].items()), "quotes")
+    _check(
+        type(doc["quotes"]) is dict and all(_name(n) and _number(v) and v > -1 for n, v in doc["quotes"].items()),
+        "quotes",
+    )
     _check(type(doc["targets"]) is list and len(doc["targets"]) == len(DAYS), "targets")
     for days, row in zip(DAYS, doc["targets"]):
         prices = PRICE if days <= 5 else ("close",)
         required = {"days", "p10", "p90", *prices}
         if days in TRENDS:
             required |= {"up", "beat"}
-        _check(type(row) is dict and row.keys() == required and row["days"] == days, f"第 {days} 日欄位")
+        _check(
+            type(row) is dict and row.keys() == required and type(row["days"]) is int and row["days"] == days,
+            f"第 {days} 日欄位",
+        )
         _check(all(_number(row[k]) and row[k] > 0 for k in (*prices, "p10", "p90")), "價格")
         _check(row["p10"] <= row["close"] <= row["p90"], "收盤分位數")
         if days <= 5:
