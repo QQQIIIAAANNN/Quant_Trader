@@ -1,7 +1,11 @@
-"""開盤前最後的報價與美股前一晚的盤後價，都是相對前一日收盤的對數漲跌。
+"""開盤前最後的報價，與收盤前後的價格，都是對數漲跌。
 
-move：開盤前的報價，索引是即將開盤的交易日；after：盤後最後一筆，索引是剛收盤的交易日。
-age：美股報價的最後一筆成交距 09:25 幾分鐘，越久越不可靠；futures：台股報價取自哪些期貨。
+索引是即將開盤的交易日：
+move：開盤前的報價相對前一日收盤；age：美股這筆成交距 09:25 幾分鐘，越久越不可靠；futures：台股報價取自哪些期貨。
+索引是剛收盤的交易日：
+after：美股盤後最後一筆相對收盤；before：台股 13:25 收盤集合競價以前的最後一筆相對收盤。
+settle：台股期貨 13:45 結算價相對前一次結算價，和現股到 13:30 的漲跌比較，就知道收盤後又走了多少。
+
 台股：08:45 開盤的期貨。大盤用台指期；個股取標準與小型個股期貨的平均，只採用成交活絡的，冷門的第一筆成交常在現股開盤之後，等於偷看答案。
 美股：美東 09:25 以前最後一筆盤前成交。近 60 個交易日取自 Yahoo 五分鐘線，2016 年起取自一分鐘行情，其餘以 Yahoo 小時線補上。
 """
@@ -13,21 +17,21 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from quant_trader.data.minutes import SAME_INDEX, minute_bars
+from quant_trader.data.minutes import AUCTION, SAME_INDEX, minute_bars, taiwan_before_close
 from quant_trader.data.store import _safe_name
 from quant_trader.data.taifex import INDEX_FUTURES, boards, opening_moves
 from quant_trader.data.universe import CACHE, END, START, finmind
 
 INDEX = "^TWII"
-COLUMNS = ["move", "after", "age", "futures"]
-NOTHING = pd.DataFrame(index=pd.DatetimeIndex([]), columns=COLUMNS, dtype=float)
+COLUMNS = ["move", "age", "futures", "after", "before", "settle"]
+NOTHING = pd.DataFrame(index=pd.DatetimeIndex([]), columns=COLUMNS, dtype=float).astype(dict(futures=object))
 MIN_CONTRACTS = 500  # 個股期貨近 20 日成交量中位數的下限（口）
 ACTIVE = pd.Timedelta(days=7)  # 個股期貨最近這段期間還有達到下限，今天的報價才採用
 PREMARKET, CUTOFF, OPEN, CLOSE, EVENING = (pd.Timedelta(f"{t}:00") for t in ("04:00", "09:25", "09:30", "16:00", "20:00"))  # 美東時間
 HOURLY_CUTOFF = pd.Timedelta(hours=9)
 WIDTH = {"1m": 1, "5m": 5, "1h": 29}  # 每根涵蓋幾分鐘；小時線標示 08:00 的盤前棒，事後查詢時實際收在 08:29
 HOURLY_SPANS = ["730d", "2y"]  # 前者是交易日，將近三年；上市兩到三年的股票會被拒絕，改抓後者
-MISMATCH = 0.03  # 分時線與日線的收盤差超過此值，代表那段期間的代號屬於別家公司
+MISMATCH = 0.03  # 分時線與日線的收盤差超過此值，代表資料有誤，或那段期間的代號屬於別家公司
 
 
 @functools.cache
@@ -49,19 +53,24 @@ def is_taiwan(symbol):
 
 
 def futures_moves(rows):
-    """日盤開盤價相對前一日結算價，取當天成交量最大的合約。"""
+    """日盤開盤價（move）與當天結算價（settle）相對前一日結算價，取當天成交量最大的合約。"""
     single = ~rows.contract_date.str.contains("/")  # 斜線是跨月價差單
     rows = rows[single & (rows.trading_session == "position") & (rows.volume > 0) & (rows.open > 0)]
     rows = rows.assign(date=pd.to_datetime(rows.date)).sort_values(["date", "volume"])
     usual = rows.groupby("date").volume.sum().rolling(20, min_periods=10).median().shift()
     main = rows.drop_duplicates("date", keep="last").set_index("date")
-    return np.log(main.open / (main.close - main.spread))[usual >= MIN_CONTRACTS]
+    settled = main.settlement_price.where(main.settlement_price > 0, main.close)
+    prices = pd.DataFrame(dict(move=main.open, settle=settled))
+    return np.log(prices.div(main.close - main.spread, axis=0))[usual >= MIN_CONTRACTS]
 
 
 def futures_quotes(codes):
     """同一檔股票各期貨漲跌的平均。"""
-    moves = pd.DataFrame({c: futures_moves(finmind("TaiwanFuturesDaily", data_id=c, start_date=str(START), end_date=str(date.today()))) for c in codes})
-    return pd.DataFrame(dict(move=moves.mean(axis=1), futures=moves.notna().dot(moves.columns + " ")))
+    if not codes:
+        return NOTHING
+    found = {c: futures_moves(finmind("TaiwanFuturesDaily", data_id=c, start_date=str(START), end_date=str(date.today()))) for c in codes}
+    move, settle = (pd.DataFrame({c: moves[name] for c, moves in found.items()}) for name in ("move", "settle"))
+    return pd.DataFrame(dict(move=move.mean(axis=1), settle=settle.mean(axis=1), futures=move.notna().dot(move.columns + " ")))
 
 
 def extended_moves(bars, daily, interval, cutoff=CUTOFF):
@@ -93,9 +102,15 @@ def today():
 
 
 def daily_bars(symbol):
-    """未還原股利的美股日線，含股利與分割。"""
+    """未還原股利的日線，含股利與分割。"""
     daily = yf.Ticker(symbol).history(start=str(START), auto_adjust=False)
     return daily.set_index(daily.index.tz_localize(None).normalize())
+
+
+def hourly_bars(ticker):
+    """將近三年的小時線，含盤前盤後。"""
+    spans = (ticker.history(interval="1h", period=span, prepost=True, auto_adjust=False) for span in HOURLY_SPANS)
+    return next(filter(len, spans), NOTHING)
 
 
 def yahoo_quotes(symbol):
@@ -103,20 +118,43 @@ def yahoo_quotes(symbol):
     ticker, daily = yf.Ticker(symbol), daily_bars(symbol)
 
     def history(**span):
-        return ticker.history(prepost=True, auto_adjust=False, **span)
+        return ticker.history(interval="5m", prepost=True, auto_adjust=False, **span)
 
     def moves(bars, interval, cutoff):
         return extended_moves(bars, daily, interval, cutoff) if len(bars) else NOTHING
 
-    recent, live = history(interval="5m", period="60d"), history(interval="5m", start=today())
+    recent, live = history(period="60d"), history(start=today())
     if len(live):
         recent = pd.concat([recent[recent.index < live.index[0]], live])
-    rough = next(filter(len, (history(interval="1h", period=span) for span in HOURLY_SPANS)), NOTHING)
-    return moves(recent, "5m", CUTOFF), moves(rough, "1h", HOURLY_CUTOFF)
+    return moves(recent, "5m", CUTOFF), moves(hourly_bars(ticker), "1h", HOURLY_CUTOFF)
+
+
+def before_close(symbol):
+    """台股近三年收盤集合競價以前的最後一筆；Yahoo 只在最近一天多給一根收盤價，要排除。"""
+    hours = hourly_bars(yf.Ticker(symbol))
+    if hours.empty:
+        return NOTHING
+    hours = hours.between_time("09:00", AUCTION, inclusive="left").tz_localize(None)
+    move = np.log(hours.Close.groupby(hours.index.normalize()).last() / daily_bars(symbol).Close)
+    return move[move.abs() < MISMATCH].to_frame("before")
+
+
+@functools.cache
+def taiwan_minutes():
+    """由一分鐘行情換算的台股 before：[交易日, 代號]；全部股票只下載一次。"""
+    path = CACHE / "taiwan_before_close.parquet"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        taiwan_before_close().to_parquet(path)
+    moves = pd.read_parquet(path)
+    return moves.where(moves.abs() < MISMATCH)
 
 
 def minute_quotes(symbol):
-    """由一分鐘行情換算的報價；每檔只下載一次，資料夾名稱帶截止時間（分鐘），改時間會重新換算。"""
+    """由一分鐘行情換算的報價；美股每檔只下載一次，資料夾名稱帶截止時間（分鐘），改時間會重新換算。"""
+    if is_taiwan(symbol):
+        code = symbol.split(".")[0]
+        return taiwan_minutes().reindex(columns=[code]).set_axis(["before"], axis=1).dropna()
     path = CACHE / f"minute_quotes_{CUTOFF.seconds // 60}" / f"{_safe_name(symbol)}.parquet"
     if not path.exists():
         source = SAME_INDEX.get(symbol, symbol)
@@ -150,22 +188,24 @@ def futures_now(day):
         return {}
     moves, since = opening_moves(boards(), now), quotes_for(INDEX).index.max() - ACTIVE
     names = [path.stem for path in path_of(INDEX).parent.glob("*.TW*.parquet")]
-    active = {INDEX: [INDEX_FUTURES]} | {name: past.futures.iloc[-1].split() for name in names if (past := quotes_for(name)).index.max() > since}
+    used = {name: quotes_for(name).futures.dropna().loc[since:] for name in names}
+    active = {INDEX: [INDEX_FUTURES]} | {name: codes.iloc[-1].split() for name, codes in used.items() if len(codes)}
     found = {name: [moves[code] for code in codes if code in moves] for name, codes in active.items()}
     return {name: float(np.mean(several)) for name, several in found.items() if several}
 
 
 def fetch_quotes(symbol):
-    """歷來的報價：新抓的加上先前存下的；台股只有設有期貨的才有來源。"""
+    """歷來的報價：新抓的加上先前存下的；台股只有設有期貨的才有 move 與 settle。"""
     if is_taiwan(symbol):
-        return futures_quotes(futures_of(symbol)).reindex(columns=COLUMNS)
+        return futures_quotes(futures_of(symbol)).combine_first(before_close(symbol)).combine_first(quotes_for(symbol))
     recent, rough = yahoo_quotes(symbol)
     return recent.combine_first(quotes_for(symbol)).combine_first(rough)
 
 
 def path_of(symbol):
-    """資料夾名稱帶美股的截止時間（分鐘）與期貨的成交量下限，改了就會重新下載。"""
-    return CACHE / f"opening_quotes_{CUTOFF.seconds // 60}_{MIN_CONTRACTS}" / f"{_safe_name(symbol)}.parquet"
+    """資料夾名稱帶台股期貨的成交量下限或美股的截止時間（分鐘），改了就會重新下載。"""
+    folder = f"taiwan_quotes_{MIN_CONTRACTS}" if is_taiwan(symbol) else f"america_quotes_{CUTOFF.seconds // 60}"
+    return CACHE / folder / f"{_safe_name(symbol)}.parquet"
 
 
 def quotes_for(symbol):
@@ -179,8 +219,6 @@ def update_quotes(symbol):
     path = path_of(symbol)
     if path.exists() and date.fromtimestamp(path.stat().st_mtime) > END:
         return
-    moves = fetch_quotes(symbol)
-    if not is_taiwan(symbol):
-        moves = minute_quotes(symbol).combine_first(moves)
+    moves = minute_quotes(symbol).combine_first(fetch_quotes(symbol))
     path.parent.mkdir(parents=True, exist_ok=True)
     moves.rename_axis("date").to_parquet(path)

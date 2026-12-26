@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 
+from quant_trader.data.quotes import COLUMNS
 from quant_trader.forecast import panel
 from quant_trader.forecast.features import clean, features
 
@@ -27,11 +28,16 @@ def state(index, seed=9):
     return out.assign(open=rng.normal(0, 0.1, len(index)), days_to_next=(following - index).days)
 
 
+def sheet(**known):
+    """報價表；沒給的欄位都是空的。"""
+    return pd.DataFrame(known).reindex(columns=[*COLUMNS, "peer", "open"])
+
+
 def quoted(raw, first=400):
     """實際開盤與假的報價：開盤前的貼近開盤、都是剛成交的，前一晚盤後的與其他股票推估的差得多一些；第 first 天起才有報價。"""
     gap, rng = np.log(raw.open / raw.close.shift()), np.random.default_rng(5)
     move, after = gap + rng.normal(0, 0.002, len(raw)), gap.shift(-1) + rng.normal(0, 0.004, len(raw))
-    quotes = pd.DataFrame(dict(move=move, after=after, age=0.0, peer=gap + rng.normal(0, 0.004, len(raw))))
+    quotes = sheet(move=move, after=after, age=0.0, peer=gap + rng.normal(0, 0.004, len(raw)))
     return quotes.iloc[first:].reindex(raw.index).assign(open=gap)
 
 

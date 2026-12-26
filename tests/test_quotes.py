@@ -5,19 +5,20 @@ from quant_trader.data import quotes
 
 
 def futures(day, **values):
-    row = dict(date=day, contract_date="202401", open=101.0, close=99.0, spread=-1.0, volume=5000, trading_session="position")
-    return row | values
+    row = dict(date=day, contract_date="202401", open=101.0, close=99.0, spread=-1.0, settlement_price=98.0, volume=5000)
+    return row | dict(trading_session="position") | values
 
 
 def test_futures_use_the_busiest_day_session_contract():
     days = [f"{d:%Y-%m-%d}" for d in pd.bdate_range("2024-01-01", periods=12)]
-    rows = [futures(day) for day in days]
+    rows = [futures(day) for day in days[:-1]] + [futures(days[-1], settlement_price=0.0)]
     rows += [futures(day, contract_date="202402", open=500.0, volume=10) for day in days]
     rows += [futures(day, contract_date="202401/202402", open=700.0, volume=9e6) for day in days]
     rows += [futures(day, open=900.0, volume=9e6, trading_session="after_market") for day in days]
     moves = quotes.futures_moves(pd.DataFrame(rows))
     assert len(moves) == 2  # 前 10 天還不知道平常的成交量
-    np.testing.assert_allclose(moves, np.log(101 / 100))
+    np.testing.assert_allclose(moves.move, np.log(101 / 100))
+    np.testing.assert_allclose(moves.settle, np.log([98 / 100, 99 / 100]))  # 沒有結算價時用收盤價
 
 
 def test_quiet_futures_are_ignored():
@@ -41,11 +42,12 @@ def test_each_stock_finds_its_standard_and_small_futures(monkeypatch):
 
 def test_active_futures_of_a_stock_are_averaged(monkeypatch):
     days = pd.bdate_range("2024-01-01", periods=3)
-    moves = dict(CDF=pd.Series([0.01, 0.02], days[:2]), QFF=pd.Series([0.04, 0.05], days[1:]))
+    moves = dict(CDF=pd.DataFrame(dict(move=[0.01, 0.02], settle=0.01), days[:2]), QFF=pd.DataFrame(dict(move=[0.04, 0.05], settle=0.03), days[1:]))
     monkeypatch.setattr(quotes, "finmind", lambda dataset, data_id, **_: data_id)
     monkeypatch.setattr(quotes, "futures_moves", moves.get)
     found = quotes.futures_quotes(["CDF", "QFF"])
     np.testing.assert_allclose(found.move, [0.01, 0.03, 0.05])
+    np.testing.assert_allclose(found.settle, [0.01, 0.02, 0.03])
     assert found.futures.str.split().tolist() == [["CDF"], ["CDF", "QFF"], ["QFF"]]
 
 
@@ -154,3 +156,34 @@ def test_better_sources_win_and_old_quotes_are_kept(tmp_path, monkeypatch):
     quotes.update_quotes("AAPL")
     assert quotes.quotes_for("AAPL").after.tolist() == [1, 1, 3, 2, 4]
     assert quotes.quotes_for("MSFT").empty
+
+
+def test_taiwan_price_before_the_closing_auction(monkeypatch):
+    prices = {"2024-01-04 12:00": 98.0, "2024-01-04 13:00": 99.0, "2024-01-05 13:00": 101.0, "2024-01-05 13:30": 100.0, "2024-01-08 13:00": 40.0}
+    hours = pd.DataFrame(dict(Close=list(prices.values())), pd.DatetimeIndex(list(prices), tz="Asia/Taipei"))
+    monkeypatch.setattr(quotes.yf, "Ticker", lambda symbol: None)
+    monkeypatch.setattr(quotes, "hourly_bars", lambda ticker: hours)
+    monkeypatch.setattr(quotes, "daily_bars", lambda symbol: daily(dict.fromkeys(("2024-01-04", "2024-01-05", "2024-01-08"), 100.0)))
+    moves = quotes.before_close("2330.TW")
+    np.testing.assert_allclose(moves.before, np.log([0.99, 1.01]))  # 不用 13:30 的收盤價；1/8 差太多，資料有誤
+    monkeypatch.setattr(quotes, "hourly_bars", lambda ticker: hours.iloc[:0])
+    assert quotes.before_close("2330.TW").empty
+
+
+def test_taiwan_quotes_combine_futures_and_minutes(tmp_path, monkeypatch):
+    days = pd.bdate_range("2024-01-01", periods=4)
+    monkeypatch.setattr(quotes, "CACHE", tmp_path)
+    monkeypatch.setattr(quotes, "END", pd.Timestamp("2100-01-01").date())
+    monkeypatch.setattr(quotes, "taiwan_minutes", lambda: pd.DataFrame({"2330": [0.1, 0.2, np.nan, np.nan]}, days))
+    monkeypatch.setattr(quotes, "before_close", lambda symbol: pd.DataFrame(dict(before=[0.3, 0.4]), days[1:3]))
+    monkeypatch.setattr(quotes, "futures_of", {"2330.TW": ["CDF"], "1101.TW": []}.get)
+    monkeypatch.setattr(quotes, "finmind", lambda *_, **__: None)
+    monkeypatch.setattr(quotes, "futures_moves", lambda _: pd.DataFrame(dict(move=0.5, settle=0.6), days[2:]))
+    for symbol in ("2330.TW", "1101.TW"):
+        quotes.update_quotes(symbol)
+    known, none = quotes.quotes_for("2330.TW"), quotes.quotes_for("1101.TW")
+    np.testing.assert_allclose(known.before, [0.1, 0.2, 0.4, np.nan])
+    np.testing.assert_allclose(known.settle, [np.nan, np.nan, 0.6, 0.6])
+    assert none.before.tolist() == [0.3, 0.4] and none.move.isna().all()
+    monkeypatch.setattr(quotes, "before_close", lambda symbol: quotes.NOTHING)
+    np.testing.assert_allclose(quotes.fetch_quotes("2330.TW").before, known.before)  # 新抓的沒有，仍保留先前存下的

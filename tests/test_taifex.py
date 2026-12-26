@@ -40,5 +40,6 @@ def test_only_active_futures_count(tmp_path, monkeypatch):
         pd.DataFrame(dict(move=0.0, futures=codes), pd.DatetimeIndex([today])).to_parquet(quotes.path_of(name))
     long_ago = pd.DatetimeIndex([today - pd.Timedelta(days=90)])
     pd.DataFrame(dict(move=0.0, futures="DFF "), long_ago).to_parquet(quotes.path_of("1101.TW"))
+    pd.DataFrame(dict(before=0.0, futures=None), pd.DatetimeIndex([today])).to_parquet(quotes.path_of("2412.TW"))  # 沒有期貨
     assert quotes.futures_now(today) == {quotes.INDEX: 0.01, "2330.TW": 0.03, "3661.TW": 0.06}  # 標準與小型都活絡就取平均
     assert quotes.futures_now(today + pd.Timedelta(days=1)) == {}

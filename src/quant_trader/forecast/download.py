@@ -11,7 +11,7 @@ from datetime import date
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import load_yaml
 from quant_trader.data.market import fetch_cached
-from quant_trader.data.quotes import futures_codes, update_quotes
+from quant_trader.data.quotes import futures_codes, taiwan_minutes, update_quotes
 from quant_trader.data.reports import update_reports
 from quant_trader.data.universe import CACHE, END, PATH, START, bars_for, fetch_delisted, patient, symbols
 from quant_trader.forecast.features import clean
@@ -58,9 +58,10 @@ def main():
     taiwan, america = (leaders(market) for market in ("TW", "US"))
     print("財報", len(taiwan + america), "檔", flush=True)
     each(lambda name: patient(update_reports, name), taiwan + america)
-    codes = patient(futures_codes)
-    names = [m["calendar"] for m in CFG["markets"].values()] + [s for s in taiwan if s.split(".")[0] in codes] + america
+    names = [*(m["calendar"] for m in CFG["markets"].values()), *taiwan, *america]
     print("報價", len(names), "檔", flush=True)
+    patient(futures_codes)  # 這兩份各檔共用，先備妥才平行處理
+    taiwan_minutes()
     each(lambda name: patient(update_quotes, name), names)
 
 

@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from helpers import bars, build, quoted, reported, state
+from helpers import bars, build, quoted, reported, sheet, state
 from quant_trader.forecast import features as f
 
 
@@ -146,8 +146,7 @@ def test_own_quotes_are_corrected_by_their_past_errors():
     opened = (gap / 0.02).shift(-1).iloc[300:-1]
 
     def guess(move):
-        quotes = pd.DataFrame(dict(move=move, after=np.nan, age=np.nan, peer=np.nan, open=np.nan)).iloc[100:]
-        return f.overnight_features(frame, state(raw.index), quotes, unit)[f.OPENING].sum(axis=1).iloc[300:-1]
+        return f.overnight_features(frame, state(raw.index), sheet(move=move).iloc[100:], unit)[f.OPENING].sum(axis=1).iloc[300:-1]
 
     np.testing.assert_allclose(guess(gap), opened, atol=1e-9)  # 一向準確的報價不修正
     raw_error = ((gap + noise) / 0.02).shift(-1).iloc[300:-1] - opened
@@ -162,8 +161,7 @@ def test_old_quotes_are_trusted_less():
     opened = (gap / 0.02).shift(-1).iloc[300:-1]
 
     def miss(age):
-        quotes = pd.DataFrame(dict(move=move, after=np.nan, age=age, peer=np.nan, open=np.nan))
-        out = f.overnight_features(frame, state(raw.index), quotes, unit).iloc[300:-1]
+        out = f.overnight_features(frame, state(raw.index), sheet(move=move, age=age), unit).iloc[300:-1]
         return (out[f.OPENING].sum(axis=1) - opened).std(), out.quote_own
 
     known, own = miss(old * 300.0)
@@ -193,6 +191,40 @@ def test_after_hours_trades_sharpen_the_expected_gap():
 
     known = quoted(raw, first=100).assign(move=np.nan)
     assert miss(known) < 0.8 * miss(known.iloc[:0])
+
+
+def test_lead_compares_futures_with_the_basis_of_the_past_week():
+    ret = pd.Series(0.01, pd.bdate_range("2024-01-01", periods=8))
+    settle = ret + [0, 0, 0, 0, 0, 0.02, -0.02, 0]  # 第六天收盤後多走 2%，隔天現股補上
+    np.testing.assert_allclose(f.around_close(sheet(settle=settle), ret).lead, [np.nan, np.nan, 0, 0, 0, 0.02, -0.004, -0.004], atol=1e-12)
+
+
+def test_futures_quotes_start_from_their_settlement_after_the_close():
+    raw = bars()
+    frame, unit = f.clean(raw), pd.Series(0.02, index=raw.index)
+    gap, ret = np.log(raw.open / raw.close.shift()), np.log(raw.close).diff()
+    lead = pd.Series(np.random.default_rng(3).normal(0, 0.01, len(raw)), raw.index)
+    known = sheet(move=gap - lead.shift(), settle=ret + lead.diff())
+
+    def miss(quotes):
+        guess = f.overnight_features(frame, state(raw.index), quotes, unit)[f.OPENING].sum(axis=1)
+        return (guess - gap.shift(-1) / 0.02).iloc[300:-1].std()
+
+    assert miss(known) < 0.7 * miss(known.assign(settle=np.nan))
+
+
+def test_closing_auction_noise_is_expected_to_reverse():
+    raw = bars()
+    noise = pd.Series(np.random.default_rng(3).normal(0, 0.03, len(raw)), raw.index)
+    raw["close"] *= np.exp(noise)
+    raw["high"], raw["low"] = raw[["high", "close"]].max(axis=1), raw[["low", "close"]].min(axis=1)
+    frame, unit, gap = f.clean(raw), pd.Series(0.02, index=raw.index), np.log(raw.open / raw.close.shift())
+
+    def miss(quotes):
+        return (f.overnight_features(frame, state(raw.index), quotes, unit).expected_gap - gap.shift(-1) / 0.02).iloc[300:-1].std()
+
+    known = sheet(before=-noise)
+    assert miss(known) < 0.8 * miss(known.assign(before=np.nan))
 
 
 def test_markets_share_the_same_columns():

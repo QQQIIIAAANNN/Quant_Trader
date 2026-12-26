@@ -23,7 +23,7 @@ import yfinance as yf
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.data.market import clean_ohlcv, normalize_ohlcv
-from quant_trader.data.quotes import INDEX, NOTHING, fetch_quotes, futures_now, futures_of, is_taiwan, premarket_move, quotes_for
+from quant_trader.data.quotes import INDEX, fetch_quotes, futures_now, is_taiwan, premarket_move, quotes_for
 from quant_trader.data.reports import fetch_reports, reports_for
 from quant_trader.data.sessions import following_days
 from quant_trader.forecast import snapshot
@@ -108,13 +108,11 @@ def taiwan_quotes(following, typed):
 
 def quotes_until(following, symbol, taiwan, fetch=fetch_quotes):
     """歷來的報價，最後一筆是 following 即將開盤的這一次；taiwan：依交易日讀取台股這一次的報價。"""
+    past = fetch(symbol)
     if not is_taiwan(symbol):
-        return fetch(symbol)
-    now = taiwan(following)
-    if symbol not in now:
-        return NOTHING
-    past = fetch(symbol) if futures_of(symbol) else NOTHING
-    return pd.concat([past[past.index < following], pd.DataFrame(dict(move=now[symbol]), [following])])
+        return past
+    now = pd.DataFrame(dict(move=taiwan(following).get(symbol, np.nan)), [following])
+    return pd.concat([past[past.index < following], now])
 
 
 def leaders(market):

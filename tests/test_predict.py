@@ -76,8 +76,7 @@ def test_weights_trained_on_other_inputs_are_refused(monkeypatch):
 def test_taiwan_quotes_come_from_futures_and_the_command(monkeypatch):
     friday, monday = pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
     monkeypatch.setattr(predict, "futures_now", lambda day: {INDEX: np.log(1.008), "2330.TW": 0.03, "2454.TW": 0.02})
-    monkeypatch.setattr(predict, "futures_of", lambda name: ["CDF"] if name in (INDEX, "2330.TW") else [])
-    history = pd.DataFrame(dict(move=[0.01, 0.5]), [friday, monday])
+    history = pd.DataFrame(dict(move=[0.01, 0.5], before=0.02), [friday, monday])
 
     def taiwan(day):
         return predict.taiwan_quotes(day, predict.typed_quotes(["2330.TW=-1.2", "8299.TWO=2"]))
@@ -88,9 +87,9 @@ def test_taiwan_quotes_come_from_futures_and_the_command(monkeypatch):
 
     assert last(INDEX) == (monday, pytest.approx(np.log(1.008)), 2)
     assert last("2330.TW") == (monday, pytest.approx(np.log(0.988)), 2)  # 填的優先
-    assert last("8299.TWO") == (monday, pytest.approx(np.log(1.02)), 1)
     assert last("AAPL") == (monday, 0.5, 2)
-    assert predict.quotes_until(monday, "2317.TW", taiwan, None).empty
+    waiting = predict.quotes_until(monday, "2317.TW", taiwan, lambda _: history)  # 沒有今天的報價，仍看得到收盤前後的價格
+    assert waiting.before.tolist()[0] == 0.02 and np.isnan(waiting.move.iloc[-1])
     assert predict.others_quotes("TW", monday, taiwan, None) == taiwan(monday)
 
 

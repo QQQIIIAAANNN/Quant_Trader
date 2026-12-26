@@ -1,7 +1,7 @@
 """每檔股票每天的數值輸入；只用當日收盤後、下次開盤前已知的資訊。
 
 價格與量：波動、動能、跳空、K 線形狀、扣除大盤後的漲跌、距離漲跌停的空間。
-隔夜：其他市場在這段空檔的走勢與美股自己的盤後價，依個股過去的反應換算成預期的跳空與漲跌。
+隔夜：其他市場在這段空檔的走勢，與自己收盤前後的價格，依個股過去的反應換算成預期的跳空與漲跌。
 報價：開盤前最後的報價和上述預期的差；還沒有報價時是 0。
 開盤：實際開盤的跳空和預期的差；只給開盤後才預測的版本，用來取代報價。
 財報：下次開盤前是否公布、盈餘意外與過去公布後的反應；美股另有預定的公布日。
@@ -21,7 +21,7 @@ MAX_JUMP = 0.5  # 單日對數變動超過此值視為資料斷點
 CLIP = 8.0  # 隔夜走勢與個股反應以波動為單位，截斷在此範圍
 MEMORY = 500  # 估計個股反應時，過去資料權重的半衰期（交易日）
 PENALTY = 0.25
-QUOTE_WEIGHT = 5  # 報價與盤後價比其他市場可靠，放大後受到的懲罰較小
+QUOTE_WEIGHT = 5  # 報價與收盤前後的價格比其他市場可靠，放大後受到的懲罰較小
 STALE = 30  # 報價的最後一筆成交距今幾分鐘時，新鮮程度剩一半
 MIN_HISTORY = 40
 WEEK = 5
@@ -64,8 +64,20 @@ def opening_move(days, following, bars):
     return np.where(np.isnan(opened), previous, opened) - logc.asof(days).to_numpy()
 
 
+def around_close(quotes, ret):
+    """收盤前後的價格，都相對收盤價；ret：現股每日的對數漲跌。
+
+    after：美股盤後最後一筆；before：台股收盤集合競價以前的最後一筆。
+    lead：台股期貨到 13:45 結算時，比 13:30 收盤的現股多走了多少；由每日漲跌的差累計，扣掉前一週平均的價差。
+    """
+    quotes = quotes.reindex(ret.index)
+    lead = (quotes.settle - ret).cumsum()
+    lead -= lead.shift().rolling(WEEK, min_periods=2).mean()
+    return pd.DataFrame(dict(after=quotes.after, before=quotes.before, lead=lead))
+
+
 def market_state(market, load=bars_for, following=None, quotes=quotes_for):
-    """到下個交易日的天數、大盤當日漲跌，大盤的報價（quote）、盤後價（after）與下次開盤（open），和其他市場的隔夜走勢。
+    """到下個交易日的天數、大盤當日漲跌，大盤的報價（quote）、收盤後的走勢（after、lead）與下次開盤（open），和其他市場的隔夜走勢。
 
     走勢除以自己近 120 日標準差的平方根；另一半由個股的波動換算，介於同單位報酬與各自標準化之間。
     load、quotes：依代號讀取日 K 與報價；following：下一個交易日，省略時取最後一天之後的平日。
@@ -76,7 +88,7 @@ def market_state(market, load=bars_for, following=None, quotes=quotes_for):
     days = close.index
     following = pd.DatetimeIndex([*days[1:], following or days[-1] + pd.offsets.BDay()])
     own, seen = np.log(close).diff(), quotes(settings["calendar"])
-    moves = {"quote": seen.move.reindex(following).to_numpy(), "after": seen.after.reindex(days), "own": own}
+    moves = {"quote": seen.move.reindex(following).to_numpy(), "own": own} | dict(around_close(seen, own)[["after", "lead"]])
     moves["open"] = np.log(bars.open.reindex(following).to_numpy() / close)
     moves |= {n: session_move(days, following, load(n).close, settings["close_lag"]) for n in settings["closes"]}
     moves |= {n: opening_move(days, following, load(n)) for n in settings["opens"]}
@@ -128,18 +140,19 @@ def price_features(frame, state):
 
 
 def overnight_features(frame, state, quotes, unit):
-    """依其他市場的隔夜走勢與自己的盤後價預期的跳空與漲跌，以及開盤前報價或實際開盤價帶來的修正。
+    """依其他市場的隔夜走勢與自己收盤前後的價格預期的跳空與漲跌，以及開盤前報價或實際開盤價帶來的修正。
 
     沒有個股報價時由大盤與其他股票的報價推估；有的時候以個股報價為主，再依它過去的誤差與新鮮程度向推估值靠攏。
+    台股的期貨報價相對的是 13:45 的結算價，還要用 before 與 lead 換算回收盤價。
     """
     logc, logo = np.log(frame.close), np.log(frame.open)
     following = frame.index + pd.to_timedelta(state.days_to_next, unit="D")
     own, peer, opened = (quotes[name].reindex(following).to_numpy() / unit.to_numpy() for name in ("move", "peer", "open"))
     moves = state.drop(columns=STATE).div(np.sqrt(unit), axis=0).clip(-CLIP, CLIP)
-    after = (quotes.after.reindex(frame.index) / unit).clip(-CLIP, CLIP)
+    around = around_close(quotes, logc.diff()).div(unit, axis=0).clip(-CLIP, CLIP).fillna(0)
     age = np.nan_to_num(quotes.age.reindex(following).to_numpy())
     fresh = STALE / (STALE + age)
-    others = np.nan_to_num(np.column_stack([moves.drop(columns=["quote", "open"]), QUOTE_WEIGHT * after]))
+    others = np.nan_to_num(np.column_stack([moves.drop(columns=["quote", "open"]), QUOTE_WEIGHT * around]))
     quoted = np.column_stack([moves.quote, peer.clip(-CLIP, CLIP)])
     has_own = np.isfinite(own)
     known = has_own | np.isfinite(quoted).any(axis=1)
@@ -150,7 +163,8 @@ def overnight_features(frame, state, quotes, unit):
         expected = reaction(others, realized)
         inferred = reaction(np.column_stack([others, QUOTE_WEIGHT * quoted]), realized)
         ahead = np.where(has_own, own - inferred, 0)
-        corrected = own + reaction(QUOTE_WEIGHT * np.column_stack([ahead, ahead * (1 - fresh)]), realized - own)
+        doubts = np.column_stack([ahead, ahead * (1 - fresh), around[["before", "lead"]].mul(has_own, axis=0)])
+        corrected = own + reaction(QUOTE_WEIGHT * doubts, realized - own)
         out[f"expected_{name}"] = expected
         out[f"quote_{name}"] = np.where(known, np.where(has_own, corrected, inferred) - expected, 0)
     out |= dict(quote_market=quoted[:, 0], quote_known=known, quote_own=has_own * fresh)
@@ -221,7 +235,8 @@ def features(frame, state, market, reports, quotes):
     """所有數值輸入；兩個市場的欄位相同。
 
     reports：歷來財報的公布時間（time，UTC）與盈餘意外（surprise，%）。
-    quotes：自己的報價（move）與距今時間（age）、盤後價（after）、其他股票報價推估的跳空（peer）、實際開盤的跳空（open）。
+    quotes：自己的報價（move）與距今時間（age）、收盤前後的價格（before、after、settle）、
+        其他股票報價推估的跳空（peer）、實際開盤的跳空（open）。
     """
     state = state.reindex(frame.index)
     price = price_features(frame, state)
