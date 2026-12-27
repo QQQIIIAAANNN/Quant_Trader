@@ -8,7 +8,7 @@ torch = pytest.importorskip("torch")
 
 from helpers import bars, build  # noqa: E402
 from quant_trader.forecast import evaluate, generate, network, panel, train  # noqa: E402
-from quant_trader.forecast.features import OPENED, OPENING, QUOTES  # noqa: E402
+from quant_trader.forecast.features import EARLIER, OPENED, OPENING, OVERNIGHT, QUOTES  # noqa: E402
 
 
 def test_targets_are_future_bars_scaled_by_known_volatility():
@@ -86,8 +86,8 @@ def rows(store):
 
 @pytest.fixture
 def stats(store, rows):
-    opening, quoted = (np.isin(store.columns, names) for names in (OPENING, QUOTES))
-    return *train.baseline(store, rows, opening), store.x.mean(0), store.x.std(0) + 1e-6, opening, quoted
+    opening = np.isin(store.columns, OPENING)
+    return *train.baseline(store, rows, opening), store.x.mean(0), store.x.std(0) + 1e-6, opening
 
 
 def randomize(model):
@@ -172,19 +172,33 @@ def test_next_day_and_later_days_are_learned_apart(store, rows, stats):
     np.testing.assert_array_equal(chance[: len(panel.HORIZONS)], [h > 1 for h in panel.HORIZONS])  # 假資料沒有同業可比強弱
 
 
-def test_quotes_are_hidden_while_training(store, rows, stats):
-    model = network.Forecaster("features", None, *stats, hide=1.0)
+def test_earlier_runs_see_no_quotes_and_less_of_the_other_markets(store):
+    x = store.x.copy()
+    x[:, [list(store.columns).index(name) for name in EARLIER]] = np.arange(1, len(EARLIER) + 1)  # 認得出讀的是哪一欄
+    table = pd.DataFrame(x, columns=store.columns)
+    unchanged = table.columns.difference([*OVERNIGHT, *QUOTES])
+    for before, moved in dict(quotes=table[OVERNIGHT], opens=[[1, 2, 3]], closes=[[4, 5, 6]]).items():
+        seen = pd.DataFrame(store.earlier(torch.tensor(x), before).numpy(), columns=store.columns)
+        assert not seen[QUOTES].to_numpy().any() and seen[unchanged].equals(table[unchanged])
+        np.testing.assert_array_equal(seen[OVERNIGHT], np.broadcast_to(moved, (len(x), 3)))
+
+
+def test_training_mixes_different_execution_times(store):
+    known = list(store.columns).index("quote_known")
+    x = store.on_device["x"][store.x[:, known] > 0][:, None]
+    mixed = store.at_various_times(x, dict(quotes=0.3, opens=0.2))
+    kept = mixed[:, 0, known] > 0
+    assert 0.35 < kept.float().mean() < 0.65
+    assert mixed[kept].equal(x[kept]) and store.at_various_times(x, {}).equal(x)
+
+
+def test_rewinding_changes_every_prediction_input(store, rows, stats):
+    model = network.Forecaster("features", None, *stats)
     randomize(model)
-    window, stamp, x, market = store.batch(rows[-8:])[0]
-    blind = torch.where(torch.tensor(np.isin(store.columns, QUOTES)), 0, x)
-    assert not torch.equal(x, blind)
-    trained = model.train()(window, stamp, x, market)[0]
-    torch.testing.assert_close(trained, model.eval()(window, stamp, blind, market)[0])
-    assert not torch.allclose(trained, model(window, stamp, x, market)[0])
-    before = model.predict(store, rows)[0]
-    store.hide_quotes()
-    after = model.predict(store, rows)[0]
-    assert store.batch(rows[-8:])[0][2].equal(blind) and not np.allclose(before, after)
+    before, expected = model.predict(store, rows)[0], store.earlier(store.on_device["x"], "quotes")
+    store.rewind("quotes")
+    assert store.batch(rows)[0][2][:, 0].equal(expected[rows]) and not np.allclose(before, model.predict(store, rows)[0])
+    np.testing.assert_array_equal(store.x, expected)
 
 
 def test_second_stage_starts_from_the_features_model(store, rows, stats):

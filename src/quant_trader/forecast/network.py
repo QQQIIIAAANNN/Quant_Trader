@@ -16,7 +16,7 @@ from torch.nn.functional import binary_cross_entropy, binary_cross_entropy_with_
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import resolve_path
-from quant_trader.forecast.features import QUOTES
+from quant_trader.forecast.features import OVERNIGHT, QUOTES
 from quant_trader.forecast.panel import CONTEXT, HORIZONS, TARGETS
 
 MODELS = resolve_path("data/models")
@@ -101,16 +101,15 @@ def objective(quantiles, chance, y, trend, direction_weight):
 
 
 class Forecaster(nn.Module):
-    def __init__(self, arm, model, base, prior, center, scale, opening, quoted, start=None, dropout=0.0, noise=0.0, hide=0.0):
+    def __init__(self, arm, model, base, prior, center, scale, opening, start=None, dropout=0.0, noise=0.0):
         """base：[市場, 目標, 分位數]；prior：[市場, 趨勢標籤] 訓練期比例；center、scale：特徵標準化。
 
-        opening：相加後等於預期開盤跳空的特徵（1／0）；quoted：來自開盤前報價的特徵（1／0）。
+        opening：相加後等於預期開盤跳空的特徵（1／0）。
         start：已訓練的 features 版；有提供時以它的預測取代 base 與 prior 作為起點。
         noise：訓練時加在標準化特徵上的雜訊，避免模型死記特徵的精確數值。
-        hide：訓練時遮住報價的樣本比例，讓同一個模型在還沒有報價時也能預測。
         """
         super().__init__()
-        self.arm, self.noise, self.hide, self.start = arm, noise, hide, start and start.requires_grad_(False)
+        self.arm, self.noise, self.start = arm, noise, start and start.requires_grad_(False)
         width = 0
         if arm != "features":
             self.tokenizer, self.backbone = pretrained(model)
@@ -118,7 +117,7 @@ class Forecaster(nn.Module):
             if arm == "scratch":
                 self.backbone.apply(self.backbone._init_weights)
             self.norm = nn.LayerNorm(width)
-        for name, value in dict(base=base, prior=prior, center=center, scale=scale, opening=opening, quoted=quoted).items():
+        for name, value in dict(base=base, prior=prior, center=center, scale=scale, opening=opening).items():
             self.register_buffer(name, torch.as_tensor(value, dtype=torch.float32))
         self.register_buffer("root", torch.tensor([d**0.5 for d, _ in TARGETS]), persistent=False)
         self.shape = base.shape[1:]
@@ -148,9 +147,6 @@ class Forecaster(nn.Module):
 
     def forward(self, window, stamp, x, market):
         """x：[視窗, span, 特徵]。回傳分位數 [視窗, span, 目標, 分位數] 與趨勢 logit [視窗, span, 標籤]。"""
-        if self.training:
-            hidden = torch.rand_like(x[..., :1]) < self.hide
-            x = x.masked_fill(hidden & (self.quoted > 0), 0)
         span, raw = x.shape[1], x
         x = ((x - self.center) / self.scale).clamp(-CLIP, CLIP)
         if self.training:
@@ -179,8 +175,8 @@ class Forecaster(nn.Module):
         return [dict(params=params, lr=settings[name]) for name, params in parts.items()]
 
     def loss(self, store, rows, allowed, settings):
-        inputs, y, trend, mask = store.batch(rows, settings["span"], allowed)
-        quantiles, logits = self(*inputs)
+        (window, stamp, x, market), y, trend, mask = store.batch(rows, settings["span"], allowed)
+        quantiles, logits = self(window, stamp, store.at_various_times(x, settings["early"]), market)
         price = pinball(quantiles, y.clamp(-OUTLIER, OUTLIER)).mean(-1)
         price = price[..., NEXT].mean(-1) + price[..., ~NEXT].mean(-1)  # 隔日與之後各自平均
         direction = binary_cross_entropy_with_logits(logits, trend, reduction="none").mean(-1)
@@ -228,10 +224,26 @@ class Store:
             market=torch.as_tensor(self.market, device=device), vol=join("vol"),
         )  # fmt: skip
 
-    def hide_quotes(self):
-        """改成還沒有開盤前報價的情況。"""
-        for x in (self.x, self.on_device["x"]):
-            x[:, np.isin(self.columns, QUOTES)] = 0
+    def earlier(self, x, before):
+        """較早執行時看得到的輸入。before：在報價（quotes）、早開盤的市場開盤（opens）或其他市場收盤（closes）之前。"""
+        names, x = list(self.columns), x.clone()
+        if before != "quotes":
+            x[..., [names.index(name) for name in OVERNIGHT]] = x[..., [names.index(f"{name}_before_{before}") for name in OVERNIGHT]]
+        x[..., [names.index(name) for name in QUOTES]] = 0
+        return x
+
+    def at_various_times(self, x, shares):
+        """訓練時模擬各種執行時間；shares：在什麼之前執行的樣本各占多少，其餘樣本在開盤前最後一刻執行。"""
+        dice, start = torch.rand(x.shape[:-1], device=x.device), 0
+        for before, share in shares.items():
+            x = torch.where(((dice >= start) & (dice < start + share))[..., None], self.earlier(x, before), x)
+            start += share
+        return x
+
+    def rewind(self, before):
+        """全部樣本改成較早執行的情況。"""
+        self.x = self.earlier(torch.as_tensor(self.x), before).numpy()
+        self.on_device["x"] = self.earlier(self.on_device["x"], before)
 
     def before(self, cut, pool="core"):
         """訓練用：標籤在 cut 以前全部到期的樣本。"""

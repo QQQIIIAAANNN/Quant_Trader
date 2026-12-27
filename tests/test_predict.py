@@ -1,3 +1,4 @@
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
@@ -50,9 +51,11 @@ def test_live_inputs_equal_the_training_sample(monkeypatch, tmp_path, opened):
     np.savez(tmp_path / "live.npz", **latest)
     monkeypatch.setattr(predict, "live_path", lambda _: tmp_path / "live.npz")
 
-    (window, stamp, x, market), info = predict.inputs(
-        "AAPL", known, lambda _, name: moves[name][:following].drop(columns=["peer", "open"]), lambda *_: peers[:following], held=None,  # 美股沒有處置
-    )
+    def quotes(_, name):
+        return moves[name][:following].drop(columns=["peer", "open"])
+
+    states = partial(predict.overnight, load=known, quotes=quotes)
+    (window, stamp, x, market), info = predict.inputs("AAPL", known, states, quotes, lambda *_: peers[:following], held=None)  # 美股沒有處置
     rows, *_ = panel.samples(frame, whole)
     assert today in rows and info["day"] == frame.index[today] and predict.MARKETS[market] == "US"
     assert info["waiting"] == [] and list(info["quotes"]) == [settings["calendar"], "AAPL"]
@@ -199,14 +202,35 @@ def test_us_quotes_are_fetched_only_after_premarket_trading_begins(monkeypatch, 
     assert ask(pd.Timestamp("2024-01-05")) == {}
 
 
-def test_sources_that_have_not_moved_yet_are_listed():
-    settings, day, following = CFG["markets"]["TW"], pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
-    finished = pd.DataFrame(dict(open=1.0, close=1.0), index=pd.DatetimeIndex(["2024-01-04", "2024-01-05"]))
-    opened = pd.concat([finished, pd.DataFrame(dict(open=1.0), index=[following])])
-    load = {n: finished for n in settings["closes"]} | {n: opened for n in settings["opens"]}
-    assert predict.waiting("TW", day, following, load.get) == []
-    load |= {"SPY": finished.iloc[:1], "^N225": finished}
-    assert predict.waiting("TW", day, following, load.get) == ["SPY", "^N225"]
+def test_markets_that_will_still_trade_are_listed():
+    def waiting(day, following, until):
+        """到 until 為止，各市場每個平日都有行情。"""
+        bars = pd.DataFrame(1.0, pd.bdate_range("2024-01-01", until), ["open", "close"])
+        return predict.waiting("TW", pd.Timestamp(day), pd.Timestamp(following), lambda _: bars)
+
+    closes, opens = (CFG["markets"]["TW"][name] for name in ("closes", "opens"))
+    assert waiting("2024-01-04", "2024-01-05", "2024-01-05") == []
+    assert waiting("2024-01-04", "2024-01-05", "2024-01-04") == opens
+    assert waiting("2024-01-04", "2024-01-05", "2024-01-03") == closes + opens
+    assert waiting("2024-01-05", "2024-01-08", "2024-01-05") == opens[1:]  # 日本 1 月 8 日休市
+    assert waiting("2024-07-04", "2024-07-05", "2024-07-03") == opens  # 美國 7 月 4 日休市
+    assert waiting("2024-02-05", "2024-02-15", "2024-02-08") == closes + opens  # 台股春節，美股還有幾天要走
+
+
+def test_unfinished_markets_use_their_latest_price(monkeypatch):
+    day, closed = pd.Timestamp("2024-01-04"), pd.DataFrame(dict(close=[90.0, 100.0]), pd.DatetimeIndex(["2024-01-02", "2024-01-03"]))
+    asked = []
+
+    def ticker(name):
+        def history(start, **_):
+            asked.append((name, start))
+            return pd.DataFrame(dict(Close=[101.0, 102.0] if name == "SPY" else []))
+        return SimpleNamespace(history=history)
+
+    monkeypatch.setattr(predict.yf, "Ticker", ticker)
+    moves = predict.moves_so_far("TW", day, ["SPY", "SMH", "^N225"], lambda _: closed)
+    assert moves == dict(SPY=pytest.approx(np.log(1.02)))  # SMH 還沒有成交
+    assert sorted(asked) == [("SMH", day), ("SPY", day)]
 
 
 def yahoo(monkeypatch, start, end, daily, hourly, **volume):

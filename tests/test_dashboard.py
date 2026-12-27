@@ -194,7 +194,7 @@ def test_run_uses_existing_predictor_and_tracks_checkpoint(store, monkeypatch, t
 
     # 實際載入暫存的 features 測試權重，隔離行情請求、使用固定輸入。
     base = np.zeros((2, len(predict.TARGETS), len(predict.TAUS)))
-    model = Forecaster("features", None, base, np.full((2, 6), 0.6), np.zeros(3), np.ones(3), np.zeros(3), np.zeros(3))
+    model = Forecaster("features", None, base, np.full((2, 6), 0.6), np.zeros(3), np.ones(3), np.zeros(3))
     path = tmp_path / "features" / "live" / "model.pt"
     path.parent.mkdir(parents=True)
     torch.save(model.state_dict(), path)

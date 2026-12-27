@@ -7,6 +7,10 @@ import pandas as pd
 
 # 依證交所 116 年公告補上僅交割日及補假。https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule
 TW_CLOSED = pd.to_datetime(["2027-02-02", "2027-02-03", "2027-04-06", "2027-12-24"])
+EXCHANGES = {
+    "^N225": "XTKS", "^HSI": "XHKG", "^KS11": "XKRX", "^KQ11": "XKRX", "000660.KS": "XKRX", "^TWII": "XTAI",
+    "^BSESN": "XBOM", "^GDAXI": "XFRA", "^FCHI": "XPAR", "ASML.AS": "XAMS",
+}  # fmt: skip
 
 
 @cache
@@ -14,6 +18,12 @@ def schedule(market):
     name = {"TW": "XTAI", "US": "XNYS"}[market]
     days = xc.get_calendar(name).schedule
     return days.drop(TW_CLOSED, errors="ignore") if market == "TW" else days
+
+
+def last_session(symbol, first, last):
+    """symbol 所在的交易所從 first 到 last 最後一個交易日，都休市時是 None；沒有列在 EXCHANGES 的是美股。"""
+    days = xc.get_calendar(EXCHANGES.get(symbol, "XNYS")).sessions_in_range(first, last)
+    return days[-1] if len(days) else None
 
 
 def following_days(market, last, count=20):

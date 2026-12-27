@@ -28,7 +28,7 @@ from quant_trader.data.dividends import reference_ratio
 from quant_trader.data.market import PRICE_COLUMNS, clean_ohlcv, normalize_ohlcv
 from quant_trader.data.quotes import INDEX, fetch_quotes, futures_now, is_taiwan, premarket_move, quotes_for
 from quant_trader.data.reports import fetch_reports, reports_for
-from quant_trader.data.sessions import following_days
+from quant_trader.data.sessions import following_days, last_session
 from quant_trader.forecast import snapshot
 from quant_trader.forecast.features import clean, features, market_state
 from quant_trader.forecast.impact import IMPACTS, effect, signals
@@ -96,11 +96,39 @@ def next_session(market, last):
 
 
 def waiting(market, day, following, load):
-    """還沒收盤或開盤、這次沒有納入的來源。"""
-    settings = CFG["markets"][market]
-    before = day - pd.Timedelta(days=settings["close_lag"])
-    late = [name for name in settings["closes"] if load(name).close.dropna().index[-1] <= before]
-    return late + [name for name in settings["opens"] if following not in load(name).open.dropna().index]
+    """day 收盤後、following 開盤前會走完，但還沒收盤或開盤的其他市場；休市的不算。"""
+    settings, tomorrow = CFG["markets"][market], pd.Timedelta(days=1)
+    lag = pd.Timedelta(days=settings["close_lag"])
+
+    def unfinished(name, field, first, last):
+        seen = load(name)[field].dropna().index
+        due = None if last in seen else last_session(name, first, last)
+        return due is not None and due not in seen
+
+    late = [name for name in settings["closes"] if unfinished(name, "close", day - lag + tomorrow, following - lag)]
+    return late + [name for name in settings["opens"] if unfinished(name, "open", following, following)]
+
+
+def moves_so_far(market, day, late, load):
+    """還沒收盤的其他市場，從 day 收盤到現在的漲跌，包含美股盤前；上次收盤後還沒有成交或抓不到的不列入。"""
+    settings, moves = CFG["markets"][market], {}
+    for name in set(late) & set(settings["closes"]):
+        close = load(name).close.dropna()
+        try:
+            now = yf.Ticker(name).history(start=close.index[-1] + pd.Timedelta(days=1), interval="5m", prepost=True, auto_adjust=False)
+            moves[name] = np.log(now.Close.dropna().iloc[-1] / close.asof(day - pd.Timedelta(days=settings["close_lag"])))
+        except Exception:  # 還沒有成交時 Yahoo 回傳空表或錯誤，種類不一
+            continue
+    return moves
+
+
+def overnight(market, load, quotes):
+    """下一個交易日、到執行當下的隔夜走勢（最後一列是最近一個收盤日之後），和還沒走完的其他市場。"""
+    last = load(CFG["markets"][market]["calendar"]).close.dropna().index[-1]
+    following = next_session(market, last)
+    late = waiting(market, last, following, load)
+    state = market_state(market, load, following, functools.partial(quotes, following), moves_so_far(market, last, late, load))
+    return following, state, late
 
 
 def latest_reports(symbol):
@@ -198,25 +226,22 @@ def opening_move(bars, following):
     return np.log(bars.open.reindex([following]) / bars.close.dropna().iloc[-1]).rename("open")
 
 
-def inputs(symbol, load, quotes, peers, held):
+def inputs(symbol, load, states, quotes, peers, held):
     """最近一個收盤日的模型輸入，與換算價格需要的資訊；計算方式和訓練樣本相同。
 
-    load：依代號讀取日 K；quotes：依下一個交易日與代號讀取報價；peers：依市場與下一個交易日讀取其他股票推估的跳空；
-    held：依收盤日讀取台股的處置公告。
+    load：依代號讀取日 K；states：依市場讀取 overnight；quotes：依下一個交易日與代號讀取報價；
+    peers：依市場與下一個交易日讀取其他股票推估的跳空；held：依收盤日讀取台股的處置公告。
     """
     market = "TW" if is_taiwan(symbol) else "US"
-    calendar = CFG["markets"][market]["calendar"]
-    following = next_session(market, load(calendar).close.dropna().index[-1])
-    known = {name: quotes(following, name) for name in (calendar, symbol)}
-    state = market_state(market, load, following, known.get)
+    following, state, late = states(market)
     frame = clean(load(symbol))
     frame = frame[frame.index <= state.index[-1]]
     day = frame.index[-1]
     peer = peers(market, following).reindex(columns=[symbol]).set_axis(["peer"], axis=1)
-    now = known[symbol].join([peer, opening_move(load(symbol), following)], how="outer")
+    now = quotes(following, symbol).join([peer, opening_move(load(symbol), following)], how="outer")
     chips = latest_chips(symbol, day) if market == "TW" else chips_for(symbol)
     cases = disposition.of(symbol, held(day)) if market == "TW" else disposition.NOTHING
-    x = features(frame, state, market, latest_reports(symbol), now, cases)
+    x = features(frame, state, market, latest_reports(symbol), now, cases, late)
     saved = np.load(live_path(market))
     impact = effect(signals(frame, x, chips).iloc[-1].to_numpy(), saved["center"], saved["weights"])
     x = pd.concat([x.iloc[-1], pd.Series(impact, IMPACTS)])
@@ -224,8 +249,8 @@ def inputs(symbol, load, quotes, peers, held):
     if len(window) < CONTEXT or window.segment.nunique() > 1 or x.isna().any():
         raise ValueError(f"{symbol} 近期連續行情不足 {CONTEXT} 日，無法預測")
     arrays = (window[FIELDS].to_numpy(np.float32), stamps(window.index), x.to_numpy(np.float32)[None], MARKETS.index(market))
-    late, seen = waiting(market, day, following, load), {n: q.move.get(following, np.nan) for n, q in known.items()}
-    seen = {n: move for n, move in seen.items() if np.isfinite(move)}
+    seen = {name: quotes(following, name).move.get(following, np.nan) for name in (CFG["markets"][market]["calendar"], symbol)}
+    seen = {name: move for name, move in seen.items() if np.isfinite(move)}
     info = dict(symbol=symbol, day=day, close=window.close.iloc[-1], vol=np.exp(x.vol20), waiting=late, quotes=seen)
     return arrays, info | dict(opened=bool(x.open_known))
 
@@ -258,8 +283,8 @@ def infer(symbols, run, pairs=()):
     def peers(market, following):
         return peers_until(market, following, others_quotes(market, following, taiwan, quotes))
 
-    held = functools.cache(latest_dispositions)
-    arrays, infos = zip(*(inputs(symbol, load, quotes, peers, held) for symbol in symbols))
+    states, held = functools.cache(functools.partial(overnight, load=load, quotes=quotes)), functools.cache(latest_dispositions)
+    arrays, infos = zip(*(inputs(symbol, load, states, quotes, peers, held) for symbol in symbols))
     if settings(run)["opened"]:
         if early := [info["symbol"] for info in infos if not info["opened"]]:
             raise ValueError(f"還沒有 {'、'.join(early)} 或大盤今天的開盤價；開盤前請用 {CFG['live']} 版")
@@ -305,7 +330,7 @@ def main():
             if info["opened"]:
                 print("今天已經開盤，加上 --run opened 改從實際開盤價預測較準")
         if info["waiting"]:
-            print(f"這次沒有納入：{'、'.join(info['waiting'])}；除非休市，等它們更新後再預測較準")
+            print(f"還在等其他市場：{'、'.join(info['waiting'])}；先用已經有的漲跌，之後再預測較準")
         print(bars_table(info, q).to_string())
         print(trend_table(up).to_string())
 

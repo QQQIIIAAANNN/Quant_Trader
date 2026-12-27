@@ -250,7 +250,7 @@ function showForecast() {
       (Object.entries(doc.quotes)
         .map(([s, r]) => s + " " + pct(r, true))
         .join("、") || "無") +
-      "　未納入　" +
+      "　還沒走完　" +
       (doc.waiting.join("、") || "無")
     : "以 " +
       day +

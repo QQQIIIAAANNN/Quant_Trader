@@ -41,7 +41,7 @@ python -m quant_trader.forecast.predict 2330.TW AAPL --export reports/outbox
 python -m quant_trader.forecast.predict 2330.TW 8299.TWO --quotes 8299.TWO=1.5
 ```
 
-沒有報價也能預測：台股 08:20 以後，美股 18:15 以後，其他市場的走勢已經齊全。
+更早也能預測，前一天晚上就可以，只是較不準：其他市場還沒走完時，開盤的預測區間會放寬。台股 08:20 以後、美股 18:15 以後，其他市場的走勢已經齊全。
 
 開盤後可以再預測一次，改從實際開盤價出發，當天高低收更準。美股開盤後即可，台股約 09:20 以後（Yahoo 的台股行情晚 20 分鐘）：
 
@@ -62,12 +62,12 @@ python -m quant_trader.forecast.chart features
 - `download`：行情、財報、報價，與台股的處置公告和籌碼，可中斷，重跑會接續。第一次會另外讀取美股與台股的分鐘行情，各約 2.4 GB。已下市的台股、期貨與籌碼來自 FinMind，請設定環境變數 `FINMIND_TOKEN`；籌碼受每小時 600 次的額度限制，第一次約 6 小時，之後只補新日期。
 - `panel`：整理成訓練樣本。
 - `train`：`features` 是開盤前的版本，`opened` 是開盤後的版本，每段期間各訓練一次；`--periods live` 只更新預測指令用的模型。
-- `evaluate`：各段期間的精準度；加 `--early` 是還沒有開盤前報價時的成績。
+- `evaluate`：各段期間的精準度；加 `--before quotes` 是還沒有開盤前報價時的成績，`--before closes` 是前一天晚上的成績。
 - `chart`：損失曲線。
 
 要納入新行情，先更新 `config/forecast.yaml` 的 `end` 與 `live` 期間。行情、權重與輸出放在 `data/`、`reports/`，不進 git。
 
-另一台電腦只要預測，不必下載訓練資料，也不必重新訓練。把這六個檔案複製到相同的位置就能執行，共約 20 MB：
+另一台電腦只要預測，不必下載訓練資料，也不必重新訓練。把這六個檔案複製到相同的位置就能執行，共約 35 MB：
 
 - `reports/forecast/features/live/model.pt`、`reports/forecast/opened/live/model.pt`
 - `data/forecast/` 的 `TW_gaps.parquet`、`US_gaps.parquet`、`TW_live.npz`、`US_live.npz`

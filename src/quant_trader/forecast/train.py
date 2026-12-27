@@ -19,7 +19,7 @@ from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import resolve_path
-from quant_trader.forecast.features import OPENED, OPENING, QUOTES
+from quant_trader.forecast.features import EARLIER, LEFT, OPENED, OPENING, QUOTES
 from quant_trader.forecast.generate import Generator
 from quant_trader.forecast.network import TAUS, Forecaster, Store
 from quant_trader.forecast.panel import OUT, TARGETS
@@ -62,7 +62,7 @@ def baseline(store, rows, opening=None):
 def historical(store, rows):
     """只用歷史波動推估的對照模型。"""
     nothing = np.zeros(len(store.columns))
-    return Forecaster("features", None, *baseline(store, rows), nothing, nothing + 1, nothing, nothing).to(store.device)
+    return Forecaster("features", None, *baseline(store, rows), nothing, nothing + 1, nothing).to(store.device)
 
 
 def recency(day, cut, half_life):
@@ -77,7 +77,7 @@ def restore(run, period):
     s, state = settings(run), torch.load(REPORTS / run / period / "model.pt", map_location="cpu", weights_only=True)
 
     def stats(prefix=""):
-        return [state[prefix + name] for name in ("base", "prior", "center", "scale", "opening", "quoted")]
+        return [state[prefix + name] for name in ("base", "prior", "center", "scale", "opening")]
 
     if s["arm"] == "generative":
         model = Generator(s["model"])
@@ -96,12 +96,14 @@ def create(run, period, store):
     if s["arm"] == "generative":
         return Generator(s["model"]).to(store.device)
     rows = store.before(CFG["periods"][period]["train"], s["pool"])
-    x, dropped = store.x[rows], np.isin(store.columns, [*s["drop"], *(QUOTES if s["opened"] else OPENED)])
-    scale = np.where(dropped, np.inf, x.std(axis=0) + 1e-6)  # 拿掉的輸入標準化後固定是 0
-    opening, quoted = (np.isin(store.columns, names) & ~dropped for names in (OPENING, QUOTES))
-    stats = (*baseline(store, rows, opening), x.mean(axis=0), scale, opening, quoted)
+    x, dropped = store.x[rows], np.isin(store.columns, [*s["drop"], *EARLIER, *([*QUOTES, LEFT] if s["opened"] else OPENED)])
+    scale = x.std(axis=0) + 1e-6
+    scale[store.columns == LEFT] = scale[store.columns == f"{LEFT}_before_closes"]  # 樣本裡都是 0，尺度取自前一晚的情況
+    scale[dropped] = np.inf  # 拿掉的輸入標準化後固定是 0
+    opening = np.isin(store.columns, OPENING) & ~dropped
+    stats = (*baseline(store, rows, opening), x.mean(axis=0), scale, opening)
     start = None if s["arm"] == "features" else restore("features", period)
-    model = Forecaster(s["arm"], s["model"], *stats, start, s["dropout"], s["noise"], s["hide"])
+    model = Forecaster(s["arm"], s["model"], *stats, start, s["dropout"], s["noise"])
     if s["init"]:
         model.backbone.load_state_dict(restore(s["init"], period).backbone.state_dict())
     return model.to(store.device)
