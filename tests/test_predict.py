@@ -8,16 +8,18 @@ pytest.importorskip("torch")
 
 from helpers import bars, quoted, reported  # noqa: E402
 from quant_trader.config import FORECAST as CFG  # noqa: E402
+from quant_trader.data.chips import NOTHING  # noqa: E402
 from quant_trader.data.quotes import INDEX  # noqa: E402
 from quant_trader.forecast import panel, predict  # noqa: E402
 from quant_trader.forecast.features import OPENED, clean, features, market_state  # noqa: E402
+from quant_trader.forecast.impact import IMPACTS, effect, signals  # noqa: E402
 from quant_trader.forecast.peers import peer_moves  # noqa: E402
 
 REPORTS = reported("2010-07-20T21:00:00Z", "2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z", "2011-07-18T21:00:00Z")
 
 
 @pytest.mark.parametrize("opened", [False, True])
-def test_live_inputs_equal_the_training_sample(monkeypatch, opened):
+def test_live_inputs_equal_the_training_sample(monkeypatch, tmp_path, opened):
     settings, today = CFG["markets"]["US"], 400
     names = ["AAPL", settings["calendar"], *settings["closes"], *settings["opens"]]
     full = {name: bars(seed) for seed, name in enumerate(names)}
@@ -35,18 +37,26 @@ def test_live_inputs_equal_the_training_sample(monkeypatch, opened):
     peers = moves["AAPL"][["peer"]].set_axis(["AAPL"], axis=1)
     monkeypatch.setattr(predict, "next_session", lambda market, last: following)
     monkeypatch.setattr(predict, "fetch_reports", lambda symbol: REPORTS)
-    (window, stamp, x, market), info = predict.inputs(
-        "AAPL", known, lambda _, name: moves[name][:following].drop(columns=["peer", "open"]), lambda *_: peers[:following]
-    )
+    rng = np.random.default_rng(0)
+    chips = pd.DataFrame(rng.uniform(1, 1e6, (len(full["AAPL"]), 5)), full["AAPL"].index, NOTHING.columns)
+    monkeypatch.setattr(predict, "chips_for", lambda _: chips[: full["AAPL"].index[today]])
 
     frame = clean(full["AAPL"])
     whole = features(frame, market_state("US", full.get, quotes=moves.get), "US", REPORTS, moves["AAPL"])
     whole[OPENED] *= opened  # 開盤前看不到開盤價
+    signal = signals(frame, whole, chips).iloc[today].to_numpy()
+    latest = dict(center=np.full(len(signal), 0.5), weights=rng.normal(0, 1, (len(signal), len(IMPACTS))))
+    np.savez(tmp_path / "impact.npz", **latest)
+    monkeypatch.setattr(predict, "impact_path", lambda _: tmp_path / "impact.npz")
+
+    (window, stamp, x, market), info = predict.inputs(
+        "AAPL", known, lambda _, name: moves[name][:following].drop(columns=["peer", "open"]), lambda *_: peers[:following]
+    )
     rows, *_ = panel.samples(frame, whole)
     assert today in rows and info["day"] == frame.index[today] and predict.MARKETS[market] == "US"
     assert info["waiting"] == [] and list(info["quotes"]) == [settings["calendar"], "AAPL"]
     assert whole.quote_own.iloc[today] == 1 and info["opened"] == opened
-    np.testing.assert_allclose(x[0], whole.iloc[today], rtol=1e-5, atol=1e-6)
+    np.testing.assert_allclose(x[0], [*whole.iloc[today], *effect(signal, **latest)], rtol=1e-5, atol=1e-6)
     np.testing.assert_array_equal(window, frame[panel.FIELDS].iloc[today + 1 - panel.CONTEXT : today + 1].to_numpy(np.float32))
     np.testing.assert_array_equal(stamp, panel.stamps(frame.index[today + 1 - panel.CONTEXT : today + 1]))
 
@@ -71,6 +81,22 @@ def test_weights_trained_on_other_inputs_are_refused(monkeypatch):
     fake_model(monkeypatch, dict(AAPL=dict(symbol="AAPL", opened=False, quotes={})), inputs=2)
     with pytest.raises(ValueError, match="train"):
         predict.infer(["AAPL"], "features")
+
+
+def test_chips_fall_back_to_the_saved_ones(monkeypatch, capsys):
+    friday, monday = pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
+    saved = pd.DataFrame(dict(foreign=1.0), [friday])
+    asked = []
+    monkeypatch.setattr(predict, "fetch_chips", lambda symbol, since: asked.append(since) or saved)
+    assert predict.latest_chips("2330.TW", friday) is saved and not capsys.readouterr().out
+    assert (friday.date() - asked[0]).days == predict.CHIP_DAYS.days
+
+    def refuse(*_):
+        raise predict.requests.ConnectionError
+
+    monkeypatch.setattr(predict, "fetch_chips", refuse)
+    monkeypatch.setattr(predict, "chips_for", lambda _: saved)
+    assert predict.latest_chips("2330.TW", monday) is saved and "2024-01-08" in capsys.readouterr().out
 
 
 def test_taiwan_quotes_come_from_futures_and_the_command(monkeypatch):

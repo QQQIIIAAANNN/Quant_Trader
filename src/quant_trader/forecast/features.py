@@ -24,6 +24,7 @@ PENALTY = 0.25
 QUOTE_WEIGHT = 5  # 報價與收盤前後的價格比其他市場可靠，放大後受到的懲罰較小
 STALE = 30  # 報價的最後一筆成交距今幾分鐘時，新鮮程度剩一半
 MIN_HISTORY = 40
+NEWS, QUOTED_NEWS = 2.0, 1.0  # 估計反應時，偏離預期的部分截斷在幾倍波動；看得到報價時預期較準，門檻較低
 WEEK = 5
 FADE = 20  # 盈餘意外的影響每隔幾個交易日減半
 YEAR, SEASON = 364, (7, 28)  # 日曆天：去年同季公布日加 YEAR 推估下一次；落在 SEASON 之間算一個月內會公布
@@ -97,8 +98,8 @@ def market_state(market, load=bars_for, following=None, quotes=quotes_for):
     return pd.DataFrame(dict(days_to_next=(following - days).days, index_return=own), index=days).join(moves)
 
 
-def reaction(moves, realized):
-    """依過去的反應估計這次隔夜走勢的影響：逐日更新的嶺迴歸，第 t 日只用 t 日以前已實現的結果。"""
+def ridge(moves, realized):
+    """逐日更新的嶺迴歸：第 t 日的預期只用 t 日以前已實現的結果。"""
     known = np.isfinite(realized)
     z, y, k = np.where(known[:, None], moves, 0.0), np.where(known, realized, 0.0), moves.shape[1]
     products = (z[:, :, None] * z[:, None, :]).reshape(len(z), -1)
@@ -111,6 +112,15 @@ def reaction(moves, realized):
     gram = mean[:, : k * k].reshape(-1, k, k) + PENALTY * np.eye(k)
     weight = np.linalg.solve(gram, mean[:, k * k :, None])[..., 0]
     return np.where(count[:, 0] < MIN_HISTORY, 0.0, (moves * weight).sum(axis=1))
+
+
+def reaction(moves, realized, news):
+    """依過去的反應估計這次隔夜走勢的影響。
+
+    先估計一次，再把偏離預期超過 news 倍波動的漲跌拉回來重估，係數才不會被少數個股消息左右。
+    """
+    expected = ridge(moves, realized)
+    return ridge(moves, expected + (realized - expected).clip(-news, news))
 
 
 def price_features(frame, state):
@@ -160,11 +170,11 @@ def overnight_features(frame, state, quotes, unit):
     same, out = frame.segment == frame.segment.shift(-1), {}
     for name, move in dict(gap=logo - logc.shift(), day=logc.diff()).items():
         realized = (move.shift(-1) / unit).where(same).clip(-CLIP, CLIP).to_numpy()
-        expected = reaction(others, realized)
-        inferred = reaction(np.column_stack([others, QUOTE_WEIGHT * quoted]), realized)
+        expected = reaction(others, realized, NEWS)
+        inferred = reaction(np.column_stack([others, QUOTE_WEIGHT * quoted]), realized, QUOTED_NEWS)
         ahead = np.where(has_own, own - inferred, 0)
         doubts = np.column_stack([ahead, ahead * (1 - fresh), around[["before", "lead"]].mul(has_own, axis=0)])
-        corrected = own + reaction(QUOTE_WEIGHT * doubts, realized - own)
+        corrected = own + reaction(QUOTE_WEIGHT * doubts, realized - own, QUOTED_NEWS)
         out[f"expected_{name}"] = expected
         out[f"quote_{name}"] = np.where(known, np.where(has_own, corrected, inferred) - expected, 0)
     out |= dict(quote_market=quoted[:, 0], quote_known=known, quote_own=has_own * fresh)

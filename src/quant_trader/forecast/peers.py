@@ -9,7 +9,8 @@ import pandas as pd
 WINDOW, REFRESH = 250, 5  # 用多少個交易日的跳空估計因子、每幾天重估一次
 FACTORS, NOISE = 10, 40  # 因子個數；其後這麼多個成分的平均強度當作雜訊
 MIN_GAPS, MIN_QUOTES = 60, 20  # 跳空紀錄太少的股票不推估；報價紀錄太少的，誤差取其他股票的中位數
-LIMIT = 4.0  # 估計因子時，離群的跳空截斷在平常幅度的幾倍；當天的報價放寬一倍
+LIMIT = 3.0  # 估計因子時，離群的跳空截斷在平常幅度的幾倍；當天的報價放寬一倍
+NEWS, ROUNDS = 1.5, 4  # 當天的報價偏離共同走勢超過平常的幾倍，就按倍數降低權重；反覆推估幾次
 
 
 def usual(moves):
@@ -34,13 +35,21 @@ def structure(gaps, quotes):
 
 
 def project(quotes, loading, unexplained):
-    """由當天的報價反推因子，再換算到每一檔；有報價的股票排除自己，之後才能和自己的報價合併。"""
+    """由當天的報價反推因子，再換算到每一檔；有報價的股票排除自己，之後才能和自己的報價合併。
+
+    偏離共同走勢太多的多半是個別消息，降低它的權重再推估一次。
+    """
     has = np.isfinite(quotes) & np.isfinite(unexplained)
-    mine, weighted = loading[has], loading[has] / unexplained[has, None]
-    spread = np.linalg.inv(np.eye(FACTORS) + weighted.T @ mine)
-    implied = loading @ (spread @ (weighted.T @ quotes[has]))
-    leverage = ((mine @ spread) * weighted).sum(axis=1)
-    implied[has] = (implied[has] - leverage * quotes[has]) / (1 - leverage)
+    seen, mine, expected = quotes[has], loading[has], unexplained[has]
+    variance = expected
+    for _ in range(ROUNDS):
+        weighted = mine / variance[:, None]
+        spread = np.linalg.inv(np.eye(FACTORS) + weighted.T @ mine)
+        factors = spread @ (weighted.T @ seen)
+        away = np.abs(seen - mine @ factors) / np.sqrt(expected)
+        variance = expected * np.maximum(away / NEWS, 1)
+    implied, leverage = loading @ factors, ((mine @ spread) * weighted).sum(axis=1)
+    implied[has] = (implied[has] - leverage * seen) / (1 - leverage)
     return implied
 
 

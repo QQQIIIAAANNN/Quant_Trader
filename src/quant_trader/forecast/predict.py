@@ -22,14 +22,16 @@ import torch
 import yfinance as yf
 
 from quant_trader.config import FORECAST as CFG
+from quant_trader.data.chips import chips_for, fetch_chips
 from quant_trader.data.market import clean_ohlcv, normalize_ohlcv
 from quant_trader.data.quotes import INDEX, fetch_quotes, futures_now, is_taiwan, premarket_move, quotes_for
 from quant_trader.data.reports import fetch_reports, reports_for
 from quant_trader.data.sessions import following_days
 from quant_trader.forecast import snapshot
 from quant_trader.forecast.features import clean, features, market_state
+from quant_trader.forecast.impact import IMPACTS, effect, signals
 from quant_trader.forecast.network import TAUS
-from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, OUT, TARGETS, gaps_path, stamps
+from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, OUT, TARGETS, gaps_path, impact_path, stamps
 from quant_trader.forecast.peers import peer_moves
 from quant_trader.forecast.train import LIVE, restore, settings
 
@@ -39,6 +41,7 @@ PRICES = ["Open", "High", "Low", "Close"]
 DAILY = dict(Open="first", High="max", Low="min", Close="last", Volume="sum")
 QUOTE = dict(High="regularMarketDayHigh", Low="regularMarketDayLow", Close="regularMarketPrice", Volume="regularMarketVolume")
 PEER_DAYS = 1500  # 推估其他股票影響的紀錄長度（交易日）
+CHIP_DAYS = pd.Timedelta(days=300)  # 籌碼的紀錄長度（日曆天），足以算出平常的大小
 WORKERS = 6
 
 
@@ -85,6 +88,17 @@ def latest_reports(symbol):
     except Exception as error:  # yfinance 的連線與格式錯誤沒有共同的類別
         print(f"{symbol} 最新的財報抓不到，沿用已存的紀錄：{error}")
         return reports_for(symbol)
+
+
+def latest_chips(symbol, day):
+    """到 day 為止的籌碼；來源連不上時沿用已存的紀錄，還沒公布時照樣可以預測。"""
+    try:
+        chips = fetch_chips(symbol, (day - CHIP_DAYS).date())
+    except requests.RequestException:
+        chips = chips_for(symbol)
+    if day not in chips.index:
+        print(f"{symbol} 沒有 {day:%Y-%m-%d} 的法人與融資融券資料，這次沒有納入")
+    return chips
 
 
 def typed_quotes(pairs):
@@ -164,7 +178,10 @@ def inputs(symbol, load, quotes, peers):
     day = frame.index[-1]
     peer = peers(market, following).reindex(columns=[symbol]).set_axis(["peer"], axis=1)
     now = known[symbol].join([peer, opening_move(load(symbol), following)], how="outer")
-    x = features(frame, state, market, latest_reports(symbol), now).iloc[-1]
+    chips = latest_chips(symbol, day) if market == "TW" else chips_for(symbol)
+    x = features(frame, state, market, latest_reports(symbol), now)
+    impact = effect(signals(frame, x, chips).iloc[-1].to_numpy(), **np.load(impact_path(market)))
+    x = pd.concat([x.iloc[-1], pd.Series(impact, IMPACTS)])
     window = frame.iloc[-CONTEXT:]
     if len(window) < CONTEXT or window.segment.nunique() > 1 or x.isna().any():
         raise ValueError(f"{symbol} 近期連續行情不足 {CONTEXT} 日，無法預測")

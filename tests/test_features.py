@@ -41,11 +41,20 @@ def test_reaction_learns_from_realized_outcomes_only():
     rng = np.random.default_rng(0)
     moves = rng.normal(0, 1, (500, 2))
     realized = 0.5 * moves[:, 0] + rng.normal(0, 0.1, 500)
-    expected = f.reaction(moves, realized)
+    expected = f.reaction(moves, realized, 1)
     assert np.corrcoef(expected[300:], realized[300:])[0, 1] > 0.9
     changed = realized.copy()
     changed[400:] = 5
-    np.testing.assert_array_equal(expected[:401], f.reaction(moves, changed)[:401])
+    np.testing.assert_array_equal(expected[:401], f.reaction(moves, changed, 1)[:401])
+
+
+def test_company_news_hardly_changes_the_expected_reaction():
+    rng = np.random.default_rng(0)
+    moves = rng.normal(0, 1, (500, 2))
+    calm = 0.5 * moves[:, 0] + rng.normal(0, 0.1, 500)
+    jumpy = calm + np.where(np.arange(500) % 60 == 0, 8 * np.sign(moves[:, 1]), 0)  # 每 60 天一次和隔夜走勢無關的大漲大跌
+    pulled = [np.abs(estimate(moves, jumpy) - estimate(moves, calm))[100:].mean() for estimate in (f.ridge, lambda *a: f.reaction(*a, 1))]
+    assert pulled[1] < pulled[0] / 3
 
 
 def test_limit_lock_is_flagged_for_taiwan_only():

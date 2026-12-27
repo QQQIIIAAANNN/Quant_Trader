@@ -36,7 +36,20 @@ def test_estimates_use_only_the_past_and_exclude_the_own_quote(table):
     wrong = quotes.copy()
     wrong.loc[today, "S0"] += 0.05
     changed = peer_moves(gaps, wrong).loc[today]
-    assert changed.S0 == pytest.approx(out.S0[today], abs=1e-7) and abs(changed.S20 - out.S20[today]) > 1e-4
+    assert changed.S0 == pytest.approx(out.S0[today], abs=1e-4)  # 自己的報價只間接影響其他股票的權重
+    assert abs(changed.S20 - out.S20[today]) > 1e-4
+
+
+def test_news_about_one_company_hardly_moves_the_others(table):
+    gaps, quotes = table
+    before, today = peer_moves(gaps, quotes), gaps.index[WINDOW + 50]
+
+    def pull(jump):
+        moved = quotes.copy()
+        moved.loc[today, "S0"] += jump
+        return abs(peer_moves(gaps, moved).S20[today] - before.S20[today])
+
+    assert pull(0.05) < 3 * pull(0.005)  # 跳空大十倍，影響遠小於十倍
 
 
 def test_days_without_any_quote_are_left_blank(table):

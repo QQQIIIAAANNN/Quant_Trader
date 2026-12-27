@@ -1,4 +1,4 @@
-"""下載訓練資料：行情、財報與報價。可中斷，重跑會接續。
+"""下載訓練資料：行情、財報、報價與台股籌碼。可中斷，重跑會接續。
 
     python -m quant_trader.forecast.download
 """
@@ -10,6 +10,7 @@ from datetime import date
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import load_yaml
+from quant_trader.data.chips import update_chips
 from quant_trader.data.market import fetch_cached
 from quant_trader.data.quotes import futures_codes, taiwan_minutes, update_quotes
 from quant_trader.data.reports import update_reports
@@ -63,6 +64,8 @@ def main():
     patient(futures_codes)  # 這兩份各檔共用，先備妥才平行處理
     taiwan_minutes()
     each(lambda name: patient(update_quotes, name), names)
+    print("籌碼", len(taiwan), "檔", flush=True)
+    each(lambda name: patient(update_chips, name), taiwan)
 
 
 if __name__ == "__main__":

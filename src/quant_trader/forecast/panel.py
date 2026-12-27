@@ -15,11 +15,13 @@ import pandas as pd
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import resolve_path
+from quant_trader.data.chips import chips_for
 from quant_trader.data.market import PRICE_COLUMNS
 from quant_trader.data.quotes import quotes_for
 from quant_trader.data.reports import reports_for
 from quant_trader.data.universe import bars_for, symbols
 from quant_trader.forecast.features import clean, features, market_state, opening_gap
+from quant_trader.forecast.impact import IMPACTS, estimate, signals
 from quant_trader.forecast.peers import peer_moves
 
 OUT = resolve_path("data/forecast")
@@ -62,6 +64,11 @@ def gaps_path(market):
     return OUT / f"{market}_gaps.parquet"
 
 
+def impact_path(market):
+    """各項訊號影響的最新係數，預測時使用。"""
+    return OUT / f"{market}_impact.npz"
+
+
 def prepare(symbol, peer, market, state):
     """單一股票的行情與樣本；peer 是其他股票報價推估的跳空，其餘與其他股票無關，可平行處理。"""
     frame = clean(bars_for(symbol))
@@ -74,6 +81,7 @@ def prepare(symbol, peer, market, state):
         symbol=symbol, value=trading_value(frame), columns=x.columns.to_numpy(str),
         bars=frame[FIELDS].to_numpy(np.float32), stamps=stamps(frame.index), segment=frame.segment.to_numpy(np.int32),
         rows=rows, day=frame.index.to_numpy()[rows], y=y, end=end, vol=vol, x=x.to_numpy(np.float32)[rows],
+        signal=signals(frame, x, chips_for(symbol)).to_numpy(np.float32)[rows],
     )  # fmt: skip
 
 
@@ -95,6 +103,14 @@ def trend_labels(y, vol, day, core):
     return np.where(np.isfinite(np.tile(close, 2)), labels, np.nan)
 
 
+def missed(columns, x, y):
+    """[樣本, 影響]：原本的預期還差多少，分成沒有報價時的跳空、有報價時的跳空、開盤到收盤。"""
+    known = dict(zip(columns, x.T))
+    gap, close = (y[:, TARGETS.index((1, field))] for field in ("open", "close"))
+    left = gap - known["expected_gap"]
+    return np.column_stack([left, left - known["quote_gap"], close - gap])
+
+
 def build(market):
     settings, state = CFG["markets"][market], market_state(market)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -113,25 +129,28 @@ def build(market):
         if not keep.any():
             continue
         code = np.full(keep.sum(), len(names))
-        parts.append((s["rows"][keep] + offset, code, position[keep], *(s[k][keep] for k in ("day", "end", "vol", "y", "x"))))
+        parts.append((s["rows"][keep] + offset, code, position[keep], *(s[k][keep] for k in ("day", "end", "vol", "y", "x", "signal"))))
         names.append(s["symbol"])
         bars.append(s["bars"])
         times.append(s["stamps"])
         segments.append(s["segment"] + break_id)
         offset, break_id = offset + len(s["bars"]), segments[-1][-1] + 1
-    pos, code, position, day, end, vol, y, x = (np.concatenate(p) for p in zip(*parts))
-    core = position <= settings["top"]
+    pos, code, position, day, end, vol, y, x, signal = (np.concatenate(p) for p in zip(*parts))
+    core, columns = position <= settings["top"], stocks[0]["columns"]
+    impact, latest = estimate(signal, missed(columns, x, y), day, core)
+    np.savez(impact_path(market), **latest)
     np.savez(
         OUT / f"{market}.npz", bars=np.concatenate(bars), stamps=np.concatenate(times), segment=np.concatenate(segments),
-        symbols=np.array(names), columns=stocks[0]["columns"], pos=pos, code=code, core=core, vol=vol, y=y, x=x,
+        symbols=np.array(names), columns=np.array([*columns, *IMPACTS]), x=np.concatenate([x, impact], axis=1),
+        pos=pos, code=code, core=core, vol=vol, y=y,
         day=day.astype("datetime64[D]"), end=end.astype("datetime64[D]"), trend=trend_labels(y, vol, day, core),
     )  # fmt: skip
     print(market, "股票", len(names), "樣本", len(pos), "主要股票樣本", core.sum(), day.min(), day.max(), flush=True)
 
 
 def main():
-    for market in CFG["markets"]:
-        build(market)
+    with ProcessPoolExecutor(1, max_tasks_per_child=1) as pool:  # 每個市場用新的行程，做完就釋放記憶體
+        list(pool.map(build, CFG["markets"]))
 
 
 if __name__ == "__main__":
