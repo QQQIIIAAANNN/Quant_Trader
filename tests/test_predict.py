@@ -269,6 +269,16 @@ def test_missing_days_are_filled_from_hours_and_the_closing_quote(monkeypatch):
     assert predict.recent("^BSESN").close.iloc[-1] == 5.0
 
 
+def test_taiwan_stocks_and_funds_check_the_next_ex_dividend_day(monkeypatch):
+    start, end = (pd.Timestamp(f"2024-01-05 {t}", tz="Asia/Taipei") for t in ("09:00", "13:30"))
+    daily, asked = quotes(pd.date_range(end=start.normalize(), periods=4)), []
+    yahoo(monkeypatch, start, end, daily.assign(**{"Dividends": 0.0, "Stock Splits": 0.0}), daily)
+    monkeypatch.setattr(predict, "from_reference", lambda symbol, bars, adjusted: asked.append(symbol))
+    for symbol in ("2330.TW", "00631L.TW", INDEX, "SPY"):
+        predict.recent(symbol)
+    assert asked == ["2330.TW", "00631L.TW"]
+
+
 def test_prices_start_from_the_reference_price_before_an_ex_dividend_day(monkeypatch, capsys):
     friday, monday = pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
     today = pd.DataFrame(dict(open=96.0), [monday])  # 已經開盤

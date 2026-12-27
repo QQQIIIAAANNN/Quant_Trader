@@ -212,8 +212,8 @@ class Store:
         self.segment = np.concatenate([p["segment"] + r for p, r in zip(panels, rise)])
         self.market = np.concatenate([np.full(len(p["pos"]), i) for i, p in enumerate(panels)])
         self.symbol = np.concatenate([p["symbols"][p["code"]] for p in panels])
-        self.day, self.end, self.core, self.vol, self.price, self.y, self.x, self.trend = (
-            np.concatenate([p[k] for p in panels]) for k in ("day", "end", "core", "vol", "price", "y", "x", "trend")
+        self.day, self.end, self.core, self.fund, self.vol, self.price, self.y, self.x, self.trend = (
+            np.concatenate([p[k] for p in panels]) for k in ("day", "end", "core", "fund", "vol", "price", "y", "x", "trend")
         )
         row_at = np.full(len(self.segment), -1)
         row_at[self.pos] = np.arange(len(self.pos))
@@ -245,14 +245,17 @@ class Store:
         self.x = self.earlier(torch.as_tensor(self.x), before).numpy()
         self.on_device["x"] = self.earlier(self.on_device["x"], before)
 
+    def members(self, pool):
+        """core 是主要股票，funds 是 ETF，main 是兩者，wide 是全部的樣本。"""
+        return dict(core=self.core, funds=self.fund, main=self.core | self.fund, wide=np.ones(len(self.core), bool))[pool]
+
     def before(self, cut, pool="core"):
         """訓練用：標籤在 cut 以前全部到期的樣本。"""
-        chosen = (self.day >= np.datetime64(CFG["train_from"])) & (self.end <= np.datetime64(cut))
-        return np.flatnonzero(chosen & self.core if pool == "core" else chosen)
+        return np.flatnonzero((self.day >= np.datetime64(CFG["train_from"])) & (self.end <= np.datetime64(cut)) & self.members(pool))
 
-    def between(self, first, last):
-        """檢查用：起點在 first～last 的主要股票樣本；沒有到期的目標是 NaN。"""
-        return np.flatnonzero((self.day >= np.datetime64(first)) & (self.day <= np.datetime64(last)) & self.core)
+    def between(self, first, last, pool="core"):
+        """檢查用：起點在 first～last 的樣本；沒有到期的目標是 NaN。"""
+        return np.flatnonzero((self.day >= np.datetime64(first)) & (self.day <= np.datetime64(last)) & self.members(pool))
 
     def thin(self, rows, step):
         """每 step 個日期取一天。"""

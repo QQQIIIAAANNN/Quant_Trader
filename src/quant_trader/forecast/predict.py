@@ -68,7 +68,7 @@ def recent(symbol):
     bars = clean_ohlcv(normalize_ohlcv(frame))
     if session["start"] <= pd.Timestamp.now(tz="UTC") < session["end"]:
         bars.loc[session["start"].tz_localize(None).normalize() :, ["high", "low", "close", "volume"]] = np.nan
-    if STOCK.fullmatch(symbol):
+    if is_taiwan(symbol) and symbol != INDEX:
         return from_reference(symbol, bars, adjusted=(daily.Dividends > 0) | (daily["Stock Splits"] > 0))
     return bars
 
@@ -200,13 +200,13 @@ def quotes_until(following, symbol, taiwan, fetch=past_quotes):
 
 
 def others_quotes(market, following, taiwan, quotes):
-    """今天開盤前各股的漲跌：台股用全部的期貨報價，美股抓主要股票的盤前價；大盤還沒有報價時不抓。"""
+    """今天開盤前各股的漲跌：台股用全部的期貨報價，美股抓主要股票與 ETF 的盤前價；大盤還沒有報價時不抓。"""
     if market == "TW":
         return taiwan(following)
     calendar = CFG["markets"][market]["calendar"]
     if following not in quotes(following, calendar).move.dropna().index:
         return {}
-    names = [calendar, *np.load(live_path(market))["leaders"]]
+    names = list(dict.fromkeys([calendar, *np.load(live_path(market))["leaders"]]))
     with ThreadPoolExecutor(WORKERS) as pool:
         moves = dict(zip(names, pool.map(premarket_move, names)))
     return {name: move for name, move in moves.items() if np.isfinite(move)}
@@ -239,7 +239,7 @@ def inputs(symbol, load, states, quotes, peers, held):
     day = frame.index[-1]
     peer = peers(market, following).reindex(columns=[symbol]).set_axis(["peer"], axis=1)
     now = quotes(following, symbol).join([peer, opening_move(load(symbol), following)], how="outer")
-    chips = latest_chips(symbol, day) if market == "TW" else chips_for(symbol)
+    chips = latest_chips(symbol, day) if STOCK.fullmatch(symbol) else chips_for(symbol)  # ETF 的買賣超多半是避險，不採用
     cases = disposition.of(symbol, held(day)) if market == "TW" else disposition.NOTHING
     x = features(frame, state, market, latest_reports(symbol), now, cases, late)
     saved = np.load(live_path(market))
@@ -293,8 +293,9 @@ def infer(symbols, run, pairs=()):
     if x.shape[-1] != len(model.center):
         raise ValueError(f"{run} 的權重是用舊的輸入項目訓練的；請先重跑 panel 與 train")
     quantiles, chance = model.infer(window, stamp.long(), x, market)
-    close = np.array([info["close"] if STOCK.fullmatch(info["symbol"]) else np.nan for info in infos])
-    quantiles = tradable(quantiles, close, np.array([info["vol"] for info in infos]), np.array([info["day"] for info in infos], "datetime64[D]"))
+    close = np.array([info["close"] if is_taiwan(info["symbol"]) and info["symbol"] != INDEX else np.nan for info in infos])
+    vol, day = np.array([info["vol"] for info in infos]), np.array([info["day"] for info in infos], "datetime64[D]")
+    quantiles = tradable(quantiles, close, vol, day, fund=np.array([not STOCK.fullmatch(info["symbol"]) for info in infos]))
     return list(zip(infos, quantiles, chance, strict=True))
 
 

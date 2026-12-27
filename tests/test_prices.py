@@ -10,11 +10,11 @@ from quant_trader.forecast.prices import DAYS, limits, on_step, tradable  # noqa
 DAY = np.datetime64("2026-12-24")
 
 
-def forecast(close, moves, day=DAY, vol=0.02):
+def forecast(close, moves, day=DAY, vol=0.02, fund=False):
     """一檔股票：每個目標的分位數都是同樣的對數漲跌，回傳調整後的價格 [目標, 分位數]。"""
     unit = vol * np.sqrt(DAYS)
     quantiles = np.broadcast_to(np.asarray(moves) / unit, (1, len(TARGETS), len(moves)))
-    out = tradable(quantiles, np.array([close]), np.array([vol]), np.array([day]))[0]
+    out = tradable(quantiles, np.array([close]), np.array([vol]), np.array([day]), fund)[0]
     return close * np.exp(out * unit)
 
 
@@ -22,6 +22,15 @@ def forecast(close, moves, day=DAY, vol=0.02):
 def test_prices_fall_on_the_exchange_steps(price, expected):
     assert on_step(price) == pytest.approx(expected)
     assert forecast(price, [0.0]) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("price, expected", [(27.713, 27.71), (49.996, 50), (89.27, 89.25), (163.48, 163.5)])
+def test_funds_have_their_own_steps(price, expected):
+    np.testing.assert_allclose(forecast(price, [0.0], fund=True), expected)
+
+
+def test_funds_have_no_common_price_limit():
+    np.testing.assert_allclose(forecast(100.0, [-0.3, 0.3], fund=True), [[74.1, 135.0]] * len(TARGETS))
 
 
 def test_only_the_next_day_is_kept_within_the_price_limits():

@@ -11,13 +11,12 @@ from quant_trader.data.market import PRICE_COLUMNS, clean_ohlcv
 from quant_trader.data.sessions import following_days, schedule
 from quant_trader.forecast.snapshot import DAYS, TRENDS
 
-BENCHMARKS = {"0050.TW": "TW", "006208.TW": "TW", "SPY": "US", "QQQ": "US", "VOO": "US"}
-
 
 @cache
 def symbols():
+    """可以查詢的股票與 ETF，以及各自的市場。"""
     stocks = load_yaml(CONFIG_DIR / "universe_wide.yaml")
-    return {s: m for m in ("TW", "US") for s in stocks[m]["listed"]} | BENCHMARKS
+    return {s: name for name, m in FORECAST["markets"].items() for s in (*stocks[name]["listed"], *m["funds"])}
 
 
 def market_of(symbol):

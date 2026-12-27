@@ -45,8 +45,6 @@ def options(symbol):
 
 def run_model(store, symbol, run):
     name = market.market_of(symbol)
-    if symbol in market.BENCHMARKS:
-        raise ValueError("ETF 僅提供行情與歷史分布")
     selected = next((m for m in options(symbol) if m["name"] == run), None)
     if not selected or selected["missing"]:
         raise ValueError("請先確認本機的模型權重與資料已備妥")
@@ -86,7 +84,6 @@ def view(store, symbol, refresh=False):
         records=records,
         saved=store.saved_symbols(),
         scores=store.settle(symbol, records, bars),
-        benchmark=symbol in market.BENCHMARKS,
     )
     return data
 

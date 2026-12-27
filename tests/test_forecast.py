@@ -63,11 +63,12 @@ def make_store():
     for seed in range(2):
         frame, rows, y, end, vol, x = build(bars(seed))
         day, core = frame.index[rows].to_numpy(), np.arange(len(rows)) % 2 == 0
+        fund = np.arange(len(rows)) % 4 == 1
         price = frame.close.to_numpy()[rows] if seed == 0 else np.full(len(rows), np.nan)  # 美股不記實際價格
         parts.append(
             dict(bars=frame[panel.FIELDS].to_numpy(np.float32), stamps=panel.stamps(frame.index),
                  segment=frame.segment.to_numpy(), pos=rows, code=np.zeros(len(rows), int), symbols=np.array(["A"]),
-                 columns=x.columns.to_numpy(str), day=day, end=end, core=core, vol=vol, price=price, y=y, x=x.to_numpy(),
+                 columns=x.columns.to_numpy(str), day=day, end=end, core=core, fund=fund, vol=vol, price=price, y=y, x=x.to_numpy(),
                  trend=panel.trend_labels(y, vol, day, core))
         )  # fmt: skip
     return network.Store(parts, "cpu")
@@ -101,6 +102,13 @@ def test_training_rows_expire_before_the_cut(store):
     wide = store.before(cut, "wide")
     assert len(wide) and store.end[wide].max() <= cut and np.isfinite(store.y[wide]).all()
     assert store.core[store.before(cut)].all() and len(store.before(cut)) < len(wide)
+
+
+def test_funds_join_the_training_but_are_scored_apart(store):
+    first, last = store.day[[0, -1]]
+    stocks, funds, both = (set(store.before(last, pool)) for pool in ("core", "funds", "main"))
+    assert stocks and funds and stocks.isdisjoint(funds) and both == stocks | funds
+    assert store.fund[store.between(first, last, "funds")].all() and not store.fund[store.between(first, last)].any()
 
 
 def test_check_rows_start_inside_the_period(store):

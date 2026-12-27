@@ -2,6 +2,7 @@
 
     python -m quant_trader.forecast.evaluate features
     python -m quant_trader.forecast.evaluate features --before quotes     # 較早執行時的成績
+    python -m quant_trader.forecast.evaluate features --funds             # ETF，而不是主要股票
     python -m quant_trader.forecast.evaluate features adapted --periods 2022
     python -m quant_trader.forecast.evaluate features generative --periods 2022 --step 10   # 抽樣版本較慢，減少日期
 
@@ -126,11 +127,11 @@ def predictions(run, period, store, rows, name):
     return adjusted((saved["quantiles"], saved["chance"]), store, rows)
 
 
-def evaluate(period, runs, store, step, name):
-    """單一期間的指標表，與各版本相對第一個版本的差異。name：預測存檔的名稱。"""
+def evaluate(period, runs, store, step, name, pool="core"):
+    """單一期間的指標表，與各版本相對第一個版本的差異。name：預測存檔的名稱；pool：評估哪些樣本。"""
     dates = CFG["periods"][period]
-    base, prior = baseline(store, store.before(dates["train"]))
-    rows = store.thin(store.between(*dates["check"]), step)
+    base, prior = baseline(store, store.before(dates["train"], pool))
+    rows = store.thin(store.between(*dates["check"], pool), step)
     output = {run: predictions(run, period, store, rows, name) for run in runs}
     table, gaps = {}, {}
     for m, market in enumerate(MARKETS):
@@ -160,13 +161,15 @@ def main():
     parser.add_argument("--periods", nargs="+", choices=list(CFG["periods"]), default=list(CFG["periods"]))
     parser.add_argument("--step", type=int, default=1, help="每幾個日期取一天")
     parser.add_argument("--before", choices=["quotes", *STAGES], help="較早執行：還沒有報價、早開盤的市場還沒開盤、其他市場還沒收盤")
+    parser.add_argument("--funds", action="store_true", help="評估 ETF，而不是主要股票")
     args = parser.parse_args()
     store = load_store("cuda" if torch.cuda.is_available() else "cpu")
     if args.before:
         store.rewind(args.before)
-    name, tables = f"{args.before or 'check'}_{args.step}", {}
+    pool = "funds" if args.funds else "core"
+    name, tables = f"{'funds_' if args.funds else ''}{args.before or 'check'}_{args.step}", {}
     for period in args.periods:
-        tables[period], gaps = evaluate(period, args.runs, store, args.step, name)
+        tables[period], gaps = evaluate(period, args.runs, store, args.step, name, pool)
         tables[period].to_csv(REPORTS / f"{period}_{name}.csv", encoding="utf-8-sig")
         show(tables[period])
         if len(gaps):

@@ -22,7 +22,11 @@ const names = {
   "2317.TW": "鴻海",
   "8299.TWO": "群聯",
   "0050.TW": "元大台灣50",
+  "0056.TW": "元大高股息",
   "006208.TW": "富邦台50",
+  "00631L.TW": "元大台灣50正2",
+  "00878.TW": "國泰永續高股息",
+  "00919.TW": "群益台灣精選高息",
   "2308.TW": "台達電",
   "2382.TW": "廣達",
   "2303.TW": "聯電",
@@ -49,6 +53,8 @@ const names = {
   AMD: "AMD",
   TSM: "TSMC",
   VOO: "Vanguard S&P 500",
+  IWM: "iShares Russell 2000",
+  SMH: "VanEck Semiconductor",
 };
 const defaults = ["2330.TW", "2454.TW", "8299.TWO", "0050.TW", "NVDA", "AAPL", "TSLA", "SPY"];
 const signed = (n) => (n > 0 ? "+" : "");
@@ -180,9 +186,8 @@ function showForecast() {
       " · 基準 " +
       num(doc.close)
     : "僅使用歷史行情。" +
-      (data.benchmark
-        ? "ETF 只供對照。"
-        : model.name + (model.missing.length ? " 尚未載入，可匯入預測檔。" : " 已備妥，可至模型管理執行。"));
+      model.name +
+      (model.missing.length ? " 尚未載入，可匯入預測檔。" : " 已備妥，可至模型管理執行。");
   $("sideTitle").textContent = doc ? "模型預測" : "歷史參考";
   $("detailTitle").textContent = doc ? "每日預測與實績" : "歷史分布換算";
   const point = targets.find((t) => t.days === horizon);
@@ -326,24 +331,20 @@ function showReview() {
     : empty("目前沒有這檔股票的預測檔。可從模型管理執行或匯入。");
 }
 function showModels() {
-  $("readiness").textContent = data.benchmark
-    ? "ETF 僅供行情對照。"
-    : "讀取 config/forecast.yaml 的模型設定。更新權重後重新執行，舊預測仍保留原始版本。";
+  $("readiness").textContent = "讀取 config/forecast.yaml 的模型設定。更新權重後重新執行，舊預測仍保留原始版本。";
   $("runs").innerHTML = table(
     ["模型", "狀態", "操作"],
     data.models.map((m) =>
       row([
         m.name + (m.default ? '　<span class="badge">預設</span>' : ""),
-        data.benchmark ? "觀察用" : m.missing.length ? "缺少 " + m.missing.join("、") : "可執行",
-        data.benchmark || m.missing.length
-          ? "—"
-          : `<button class="btn primary" data-run="${m.name}">執行預測</button>`,
+        m.missing.length ? "缺少 " + m.missing.join("、") : "可執行",
+        m.missing.length ? "—" : `<button class="btn primary" data-run="${m.name}">執行預測</button>`,
       ]),
     ),
   );
   $("command").textContent =
     "python -m quant_trader.forecast.predict " +
-    (data.benchmark ? "2330.TW" : data.symbol) +
+    data.symbol +
     " --run " +
     catalog.live +
     " --export reports/outbox";

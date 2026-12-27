@@ -36,10 +36,10 @@ MISMATCH = 0.03  # 分時線與日線的收盤差超過此值，代表資料有�
 
 @functools.cache
 def futures_codes():
-    """台股代號對應的期貨代碼；期貨的名稱是股票簡稱加上「期貨」，小型的前面再加「小型」。"""
+    """台股代號對應的期貨代碼；期貨的名稱是簡稱加上「期貨」，ETF 是「ETF期貨」，小型的前面再加「小型」。"""
     contracts, stocks = finmind("TaiwanFutOptDailyInfo"), finmind("TaiwanStockInfo")
     contracts = contracts[(contracts.type == "TaiwanFuturesDaily") & contracts.code.str.fullmatch("[A-Z]{2}F")]
-    contracts = contracts.assign(stock=contracts.name.str.removeprefix("小型").str.removesuffix("期貨"))
+    contracts = contracts.assign(stock=contracts.name.str.removeprefix("小型").str.removesuffix("期貨").str.removesuffix("ETF"))
     stocks = stocks.assign(stock=stocks.stock_name.str.replace("*", "", regex=False))  # 星號代表每股面額不是 10 元
     return stocks.merge(contracts, on="stock").groupby("stock_id").code.unique().map(list).to_dict()
 

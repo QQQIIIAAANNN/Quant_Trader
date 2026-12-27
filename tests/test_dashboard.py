@@ -210,8 +210,8 @@ def test_run_uses_existing_predictor_and_tracks_checkpoint(store, monkeypatch, t
     assert result["inserted"] and saved["source"] == "local"
     assert saved["doc"]["revision"] == snapshot.revision("features")
     assert saved["doc"]["targets"][0]["up"] == pytest.approx(0.6)
-    with pytest.raises(ValueError):
-        server.run_model(store, "0050.TW", "features")
+    info["symbol"] = "0050.TW"
+    assert server.run_model(store, "0050.TW", "features")["inserted"]  # ETF 也能預測
 
 
 def test_settled_scores_survive_later_price_adjustments(store):

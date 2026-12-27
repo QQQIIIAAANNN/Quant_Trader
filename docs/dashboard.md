@@ -20,7 +20,7 @@ PYTHONPATH=src python -m quant_trader.dashboard --open
 ## 檢視行情
 
 - 按 `/` 輸入台股數字、美股代號或常用公司名稱，↑↓ 選擇，Enter 開啟。星號在此瀏覽器保存自選。可直接開啟 `/?symbol=8299.TWO`。
-- 股票來自 `config/universe_wide.yaml` 的 `listed`，另列 0050、006208、SPY、VOO、QQQ 供對照。清單有代號不保證今天有交易或 Yahoo 仍供應資料。
+- 股票來自 `config/universe_wide.yaml` 的 `listed`，ETF 來自 `config/forecast.yaml` 的 `funds`。清單有代號不保證今天有交易或 Yahoo 仍供應資料。
 - 首次查詢會向 Yahoo Finance 取近五年還原日線。只納入已收盤的交易日，**沒有即時成交價**。點「更新行情」會重抓該檔，更新失敗會標示舊快取。重新整理頁面或選股時也會檢查是否缺最近收盤日。
 - 交易日取自 XTAI、XNYS，另依[證交所公告](https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule)補 2027 年休市。臨時休市、停牌、資料延遲或行情缺漏可能使預計日期與實際不同。
 - 日圖上藍色區域顯示所選來源的第 1～5 日中位數與收盤 P10～P90。第 20 日只有收盤。週、月圖彙整已收盤的日 K，當週或當月可能尚未結束。按均線圖例可隱藏該線，點圖後可用左右鍵逐根查看。

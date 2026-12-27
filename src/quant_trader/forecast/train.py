@@ -29,15 +29,15 @@ LIVE = "live"  # 預測指令使用的期間；它的檢查期很短，不畫損
 WARMUP = 0.05
 ROOT = np.sqrt([d for d, _ in TARGETS])
 CHECKED = 50_000  # 每輪記錄損失時，訓練與檢查期各抽幾筆樣本
-PER_SAMPLE = ["pos", "code", "core", "vol", "price", "y", "x", "day", "end", "trend"]  # 樣本檔裡每筆樣本一列的陣列
+PER_SAMPLE = ["pos", "code", "core", "fund", "vol", "price", "y", "x", "day", "end", "trend"]  # 樣本檔裡每筆樣本一列的陣列
 
 
-def load_store(device, pool="core"):
-    """core 只載入主要股票的樣本，記憶體約為 wide 的三分之一。"""
+def load_store(device, pool="main"):
+    """main 只載入主要股票與 ETF 的樣本，記憶體約為 wide 的三分之一。"""
     panels = []
     for m in CFG["markets"]:
         saved = np.load(OUT / f"{m}.npz")
-        keep = saved["core"] if pool == "core" else slice(None)
+        keep = saved["core"] | saved["fund"] if pool == "main" else slice(None)
         panels.append({name: saved[name][keep] if name in PER_SAMPLE else saved[name] for name in saved.files})
     return Store(panels, device)
 
@@ -175,7 +175,7 @@ def main():
     parser.add_argument("--periods", nargs="+", choices=list(CFG["periods"]), default=list(CFG["periods"]))
     args = parser.parse_args()
     torch.set_float32_matmul_precision("high")
-    pool = "wide" if any(settings(run)["pool"] == "wide" for run in args.runs) else "core"
+    pool = "wide" if any(settings(run)["pool"] == "wide" for run in args.runs) else "main"
     store = load_store("cuda" if torch.cuda.is_available() else "cpu", pool)
     for run in args.runs:
         for period in args.periods:

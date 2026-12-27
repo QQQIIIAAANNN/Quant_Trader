@@ -67,7 +67,7 @@ def gaps_path(market):
 
 
 def live_path(market):
-    """預測時另外需要的少量資料：各項訊號影響的最新係數，與最近一天的主要股票。"""
+    """預測時另外需要的少量資料：各項訊號影響的最新係數，與最近一天的主要股票和 ETF。"""
     return OUT / f"{market}_live.npz"
 
 
@@ -126,14 +126,19 @@ def missed(columns, x, y):
 def build(market):
     settings, state = CFG["markets"][market], market_state(market)
     OUT.mkdir(parents=True, exist_ok=True)
-    names = [*symbols(market), settings["calendar"]]
+    calendar, funds = settings["calendar"], settings["funds"]
+    names = [*symbols(market), *funds]
+    known = list(dict.fromkeys([*names, calendar]))
     with ProcessPoolExecutor(WORKERS) as pool:
-        gaps = pd.DataFrame(dict(zip(names, pool.map(gaps_of, names, chunksize=20))), state.index, dtype=np.float32)
+        gaps = pd.DataFrame(dict(zip(known, pool.map(gaps_of, known, chunksize=20))), state.index, dtype=np.float32)
+        quotes = pd.DataFrame({name: quotes_for(name).move for name in known}).reindex(gaps.index)
+        gaps[calendar] = quotes[calendar].combine_first(gaps[calendar])  # 指數的開盤值混有還沒成交的股票，開盤前的報價較準
         gaps.tail(RECENT).to_parquet(gaps_path(market))
-        peers = peer_moves(gaps, pd.DataFrame({name: quotes_for(name).move for name in names}))
+        peers = peer_moves(gaps, quotes)
         job = partial(prepare, market=market, state=state)
-        stocks = [s for s in pool.map(job, names[:-1], (peers[name] for name in names), chunksize=20) if s]
-    rank = liquidity_rank({s["symbol"]: s["value"] for s in stocks}, state.index)
+        stocks = [s for s in pool.map(job, names, (peers[name] for name in names), chunksize=20) if s]
+    rank = liquidity_rank({s["symbol"]: s["value"] for s in stocks if s["symbol"] not in funds}, state.index)
+    rank = rank.reindex(columns=[s["symbol"] for s in stocks], fill_value=0)  # ETF 不參與排名，記為 0
     parts, bars, times, segments, names, offset, break_id = [], [], [], [], [], 0, 0
     for s in stocks:
         position = rank[s["symbol"]].reindex(s["day"]).to_numpy()
@@ -148,17 +153,18 @@ def build(market):
         segments.append(s["segment"] + break_id)
         offset, break_id = offset + len(s["bars"]), segments[-1][-1] + 1
     pos, code, position, day, end, vol, price, y, x, signal = (np.concatenate(p) for p in zip(*parts))
-    core, columns = position <= settings["top"], stocks[0]["columns"]
+    fund, columns = position == 0, stocks[0]["columns"]
+    core = (position <= settings["top"]) & ~fund
     impact, latest = estimate(signal, missed(columns, x, y), day, core)
-    leaders = np.array(names)[code[core & (day == day.max())]]
+    leaders = np.array(names)[code[(core | fund) & (day == day.max())]]
     np.savez(live_path(market), leaders=leaders, **latest)
     np.savez(
         OUT / f"{market}.npz", bars=np.concatenate(bars), stamps=np.concatenate(times), segment=np.concatenate(segments),
         symbols=np.array(names), columns=np.array([*columns, *IMPACTS]), x=np.concatenate([x, impact], axis=1),
-        pos=pos, code=code, core=core, vol=vol, price=price, y=y,
+        pos=pos, code=code, core=core, fund=fund, vol=vol, price=price, y=y,
         day=day.astype("datetime64[D]"), end=end.astype("datetime64[D]"), trend=trend_labels(y, vol, day, core),
     )  # fmt: skip
-    print(market, "股票", len(names), "樣本", len(pos), "主要股票樣本", core.sum(), day.min(), day.max(), flush=True)
+    print(market, "股票", len(names), "樣本", len(pos), "主要股票樣本", core.sum(), "ETF 樣本", fund.sum(), day.min(), day.max(), flush=True)
 
 
 def main():

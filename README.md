@@ -27,6 +27,7 @@ scripts\setup.bat
 ```bash
 .venv\Scripts\activate
 python -m quant_trader.forecast.predict 2330.TW AAPL
+python -m quant_trader.forecast.predict 0050.TW SPY QQQ
 python -m quant_trader.forecast.predict 2330.TW AAPL --export reports/outbox
 ```
 
@@ -62,7 +63,7 @@ python -m quant_trader.forecast.chart features
 - `download`：行情、財報、報價，與台股的處置公告和籌碼，可中斷，重跑會接續。第一次會另外讀取美股與台股的分鐘行情，各約 2.4 GB。已下市的台股、期貨與籌碼來自 FinMind，請設定環境變數 `FINMIND_TOKEN`；籌碼受每小時 600 次的額度限制，第一次約 6 小時，之後只補新日期。
 - `panel`：整理成訓練樣本。
 - `train`：`features` 是開盤前的版本，`opened` 是開盤後的版本，每段期間各訓練一次；`--periods live` 只更新預測指令用的模型。
-- `evaluate`：各段期間的精準度；加 `--before quotes` 是還沒有開盤前報價時的成績，`--before closes` 是前一天晚上的成績。
+- `evaluate`：各段期間的精準度；加 `--before quotes` 是還沒有開盤前報價時的成績，`--before closes` 是前一天晚上的成績，`--funds` 是 ETF 的成績。
 - `chart`：損失曲線。
 
 要納入新行情，先更新 `config/forecast.yaml` 的 `end` 與 `live` 期間。行情、權重與輸出放在 `data/`、`reports/`，不進 git。

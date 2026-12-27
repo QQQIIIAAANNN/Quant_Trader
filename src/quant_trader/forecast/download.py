@@ -34,9 +34,9 @@ def each(job, items):
 
 
 def prices():
-    """大盤、隔夜來源與全部股票的日 K；Yahoo 已無行情的台股（多為下市或合併）改用 FinMind。"""
+    """大盤、隔夜來源、ETF 與全部股票的日 K；Yahoo 已無行情的台股（多為下市或合併）改用 FinMind。"""
     data = load_yaml(PATH)
-    sources = dict.fromkeys(n for m in CFG["markets"].values() for n in (m["calendar"], *m["closes"], *m["opens"]))
+    sources = dict.fromkeys(n for m in CFG["markets"].values() for n in (m["calendar"], *m["closes"], *m["opens"], *m["funds"]))
     names = [*sources, *data["TW"]["listed"], *data["US"]["listed"]]
     empty = each(lambda name: patient(fetch_cached, name, START, END, CACHE).empty, names)
     gone = {n for n, nothing in zip(names, empty) if nothing}
@@ -60,7 +60,8 @@ def main():
     taiwan, america = (leaders(market) for market in ("TW", "US"))
     print("財報", len(taiwan + america), "檔", flush=True)
     each(lambda name: patient(update_reports, name), taiwan + america)
-    names = [*(m["calendar"] for m in CFG["markets"].values()), *taiwan, *america]
+    funds = [name for m in CFG["markets"].values() for name in m["funds"]]
+    names = list(dict.fromkeys([*(m["calendar"] for m in CFG["markets"].values()), *funds, *taiwan, *america]))
     print("報價", len(names), "檔", flush=True)
     patient(futures_codes)  # 這兩份各檔共用，先備妥才平行處理
     taiwan_minutes()

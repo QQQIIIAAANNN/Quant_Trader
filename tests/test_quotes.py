@@ -29,14 +29,18 @@ def test_quiet_futures_are_ignored():
 
 def test_each_stock_finds_its_standard_and_small_futures(monkeypatch):
     kind = "TaiwanFuturesDaily"
-    contracts = [("CDF", kind, "台積電期貨"), ("QFF", kind, "小型台積電期貨"), ("LXF", kind, "國巨期貨"), ("CDO", "TaiwanOptionDaily", "台積電選擇權"), ("TXF", kind, "臺股期貨")]
+    contracts = [
+        ("CDF", kind, "台積電期貨"), ("QFF", kind, "小型台積電期貨"), ("LXF", kind, "國巨期貨"), ("NYF", kind, "元大台灣50ETF期貨"),
+        ("CDO", "TaiwanOptionDaily", "台積電選擇權"), ("TXF", kind, "臺股期貨"),
+    ]  # fmt: skip
+    stocks = [("2330", "台積電"), ("2330", "台積電"), ("2327", "國巨*"), ("9999", "沒有期貨"), ("0050", "元大台灣50")]
     tables = dict(
         TaiwanFutOptDailyInfo=pd.DataFrame(contracts, columns=["code", "type", "name"]),
-        TaiwanStockInfo=pd.DataFrame(dict(stock_id=["2330", "2330", "2327", "9999"], stock_name=["台積電", "台積電", "國巨*", "沒有期貨"])),
+        TaiwanStockInfo=pd.DataFrame(stocks, columns=["stock_id", "stock_name"]),
     )
     monkeypatch.setattr(quotes, "finmind", tables.get)
     monkeypatch.setattr(quotes, "futures_codes", quotes.futures_codes.__wrapped__)
-    assert quotes.futures_codes() == {"2330": ["CDF", "QFF"], "2327": ["LXF"]}
+    assert quotes.futures_codes() == {"2330": ["CDF", "QFF"], "2327": ["LXF"], "0050": ["NYF"]}
     assert quotes.futures_of(quotes.INDEX) == ["TX"]
 
 

@@ -2,7 +2,8 @@
 history: 2003-01-01
 end: 2026-12-21          # 行情快照終日
 markets:
-  # top：每日依近 60 日成交值中位數取前幾檔，用來訓練與評估；wide：Kronos 訓練用的較大範圍
+  # top：每日依近 60 日成交值中位數取前幾檔主要股票，用來訓練與評估；wide：Kronos 訓練用的較大範圍
+  # funds：ETF，和主要股票一起訓練，成績分開評估
   # closes：本市場收盤後、下次開盤前走完一個交易日的來源；close_lag 1 代表它同日期的收盤落在本市場隔天
   # opens：比本市場早開盤的來源，取它當天的開盤價
   TW:
@@ -10,6 +11,8 @@ markets:
     zone: Asia/Taipei
     top: 200
     wide: 600
+    funds: [0050.TW, 0051.TW, 0052.TW, 0053.TW, 0055.TW, 0056.TW, 006203.TW, 006204.TW, 006208.TW, 00631L.TW,
+            00692.TW, 00713.TW, 00850.TW, 00878.TW, 00881.TW, 00891.TW, 00892.TW, 00919.TW, 00929.TW]
     closes: [SPY, SMH, EWT, TSM, NVDA, MU, XLB]
     close_lag: 1
     opens: [^N225, ^KS11, ^KQ11, 000660.KS]
@@ -18,6 +21,7 @@ markets:
     zone: America/New_York
     top: 200
     wide: 600
+    funds: [SPY, QQQ, VOO, DIA, IWM, VTI, XLK, XLF, XLE, XLV, XLI, XLY, XLP, XLU, XLB, SMH, SOXX, XBI, KRE, XRT, IBB, IYR, MDY, IWF, IWD]
     closes: [^N225, ^HSI, ^KS11, ^TWII, ^BSESN]
     close_lag: 0
     opens: [^GDAXI, ^FCHI, ASML.AS]
@@ -61,10 +65,10 @@ train:                   # 所有版本的預設，runs 可逐項覆寫
 # arm：features 只用數值特徵，是其他版本的起點；scratch 同架構隨機初始；tuned 整個模型一起微調；
 #      generative 是 Kronos 原本逐根抽樣的用法
 # init：編碼器改從另一個 generative 版本的權重開始
-# pool：core 只用主要股票訓練，wide 用較大的範圍
+# pool：main 用主要股票與 ETF 訓練，wide 用較大的範圍
 # drop：拿掉的輸入；no_ 開頭的版本用來檢驗每組輸入的貢獻
 runs:
-  features: &numeric {arm: features, pool: core, batch: 8192, span: 1, steps: 50, epochs: 60, ema: 0.99, lr_head: 1.0e-3, weight_decay: 0.5}
+  features: &numeric {arm: features, pool: main, batch: 8192, span: 1, steps: 50, epochs: 60, ema: 0.99, lr_head: 1.0e-3, weight_decay: 0.5}
   opened: {<<: *numeric, opened: true, early: {}}   # features 的開盤後版本
   generative: {arm: generative, lr_backbone: 5.0e-5, epochs: 10}
   adapted: {arm: tuned, init: generative}
