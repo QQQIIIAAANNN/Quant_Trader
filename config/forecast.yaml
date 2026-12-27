@@ -46,7 +46,8 @@ train:                   # 所有版本的預設，runs 可逐項覆寫
   epochs: 4
   half_life: 6           # 樣本每早幾年，抽中的機率減半
   ema: 0.98              # 權重移動平均；驗證與存檔都用平均後的權重
-  lr_head: 3.0e-4
+  lr_head: 3.0e-4        # 預測隔日的部分
+  lr_later: 3.0e-4       # 預測第 2 日以後的部分；雜訊大，學太快會記住雜訊
   lr_backbone: 2.0e-5
   weight_decay: 0.05
   dropout: 0.3           # 輸出層
@@ -63,7 +64,7 @@ train:                   # 所有版本的預設，runs 可逐項覆寫
 # pool：core 只用主要股票訓練，wide 用較大的範圍
 # drop：拿掉的輸入；no_ 開頭的版本用來檢驗每組輸入的貢獻
 runs:
-  features: &numeric {arm: features, pool: core, batch: 8192, span: 1, steps: 50, epochs: 24, ema: 0.99, lr_head: 1.0e-3, weight_decay: 0.5}
+  features: &numeric {arm: features, pool: core, batch: 8192, span: 1, steps: 50, epochs: 60, ema: 0.99, lr_head: 1.0e-3, weight_decay: 0.5}
   opened: {<<: *numeric, opened: true}   # features 的開盤後版本
   generative: {arm: generative, lr_backbone: 5.0e-5, epochs: 10}
   adapted: {arm: tuned, init: generative}

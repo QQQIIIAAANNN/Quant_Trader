@@ -84,6 +84,8 @@ def restore(run, period):
     else:
         start = Forecaster("features", None, *stats("start.")) if "start.base" in state else None
         model = Forecaster(s["arm"], s["model"], *stats(), start)
+    if model.state_dict().keys() != state.keys():
+        raise ValueError(f"{run} {period} 的權重是用舊的網路結構訓練的；請先重跑 panel 與 train")
     model.load_state_dict(state)
     return model
 
@@ -122,8 +124,7 @@ def fit(run, period, store):
         return {name: net.validate(store, part, s) for name, part in watched.items()}
 
     average = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(s["ema"]))
-    groups = model.groups(s["lr_head"], s["lr_backbone"])
-    optimizer = torch.optim.AdamW(groups, weight_decay=s["weight_decay"], fused=store.device == "cuda")
+    optimizer = torch.optim.AdamW(model.groups(s), weight_decay=s["weight_decay"], fused=store.device == "cuda")
     total = s["epochs"] * s["steps"]
 
     def rate(step):

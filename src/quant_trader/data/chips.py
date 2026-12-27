@@ -1,4 +1,7 @@
-"""台股籌碼：三大法人每天的買賣超（股），與融資、融券餘額（張）；取自 FinMind，每天晚上公布。"""
+"""台股籌碼：三大法人每天的買賣超（股），融資、融券餘額（張），與盤後定價交易的委託（張）；取自 FinMind，每天晚上公布。
+
+盤後定價是 14:00～14:30 以當天收盤價撮合；沒成交的買量與賣量，代表收盤後還有多少人想用這個價格買賣。
+"""
 
 from datetime import date
 
@@ -14,7 +17,8 @@ FLOWS = dict(
     dealer=["Dealer", "Dealer_self", "Dealer_Hedging"],  # 2014-12 起自營商分成自行買賣與避險
 )  # fmt: skip
 BALANCES = dict(margin="MarginPurchaseTodayBalance", short="ShortSaleTodayBalance")
-NOTHING = pd.DataFrame(index=pd.DatetimeIndex([], name="date"), columns=[*FLOWS, *BALANCES], dtype=float)
+ORDERS = dict(after_buy="unfilled_buy_volume", after_sell="unfilled_sell_volume", after_done="volume")
+NOTHING = pd.DataFrame(index=pd.DatetimeIndex([], name="date"), columns=[*FLOWS, *BALANCES, *ORDERS], dtype=float)
 
 
 def net_bought(rows):
@@ -26,18 +30,20 @@ def net_bought(rows):
     return net.pivot_table(index="date", columns="who", values="net", aggfunc="sum").reindex(columns=list(FLOWS)).fillna(0)
 
 
-def balances(rows):
-    """融資與融券的餘額。"""
+def picked(rows, columns):
+    """只取需要的欄位。columns：{名稱: 來源欄位}。"""
     if rows.empty:
-        return NOTHING[list(BALANCES)]
+        return NOTHING[list(columns)]
     index = pd.DatetimeIndex(pd.to_datetime(rows.date), name="date")
-    return pd.DataFrame({name: rows[source].to_numpy(float) for name, source in BALANCES.items()}, index)
+    return pd.DataFrame({name: rows[source].to_numpy(float) for name, source in columns.items()}, index)
 
 
 def fetch_chips(symbol, since=SINCE):
     asked = dict(data_id=symbol.split(".")[0], start_date=str(since))
     bought = net_bought(finmind("TaiwanStockInstitutionalInvestorsBuySell", **asked))
-    return bought.join(balances(finmind("TaiwanStockMarginPurchaseShortSale", **asked)), how="outer")
+    held = picked(finmind("TaiwanStockMarginPurchaseShortSale", **asked), BALANCES)
+    ordered = picked(finmind("TaiwanStockAfterHoursFixedPriceTrading", **asked), ORDERS)
+    return bought.join([held, ordered], how="outer")
 
 
 def path_of(symbol):
@@ -51,9 +57,11 @@ def chips_for(symbol):
 
 
 def update_chips(symbol):
-    """行情快照終日之後還沒更新過才重抓，只補最近的部分。"""
+    """行情快照終日之後還沒更新過才重抓，只補最近的部分；檔案缺少新增的欄位時整檔重抓。"""
     path, saved = path_of(symbol), chips_for(symbol)
-    if path.exists() and date.fromtimestamp(path.stat().st_mtime) > END:
+    if not saved.columns.equals(NOTHING.columns):
+        saved = NOTHING
+    elif path.exists() and date.fromtimestamp(path.stat().st_mtime) > END:
         return
     since = saved.index.max() - OVERLAP if len(saved) else pd.Timestamp(SINCE)
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -212,6 +212,7 @@ def infer(symbols, run, pairs=()):
     """命令列和儀表板共用一次推論流程。"""
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     load, device = functools.cache(recent), "cuda" if torch.cuda.is_available() else "cpu"
+    model = restore(run, LIVE).to(device)  # 先讀權重：版本不合時不必等下載才知道
     taiwan = functools.cache(functools.partial(taiwan_quotes, typed=typed_quotes(pairs)))
     quotes = functools.cache(functools.partial(quotes_until, taiwan=taiwan))
 
@@ -225,7 +226,6 @@ def infer(symbols, run, pairs=()):
             raise ValueError(f"還沒有 {'、'.join(early)} 或大盤今天的開盤價；開盤前請用 {CFG['live']} 版")
         infos = [info | dict(quotes={}) for info in infos]  # 這個版本只看開盤價，不看報價
     window, stamp, x, market = (torch.as_tensor(np.stack(part), device=device) for part in zip(*arrays))
-    model = restore(run, LIVE).to(device)
     if x.shape[-1] != len(model.center):
         raise ValueError(f"{run} 的權重是用舊的輸入項目訓練的；請先重跑 panel 與 train")
     quantiles, chance = model.infer(window, stamp.long(), x, market)

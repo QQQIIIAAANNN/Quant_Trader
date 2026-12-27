@@ -38,7 +38,7 @@ def test_live_inputs_equal_the_training_sample(monkeypatch, tmp_path, opened):
     monkeypatch.setattr(predict, "next_session", lambda market, last: following)
     monkeypatch.setattr(predict, "fetch_reports", lambda symbol: REPORTS)
     rng = np.random.default_rng(0)
-    chips = pd.DataFrame(rng.uniform(1, 1e6, (len(full["AAPL"]), 5)), full["AAPL"].index, NOTHING.columns)
+    chips = pd.DataFrame(rng.uniform(1, 1e6, (len(full["AAPL"]), NOTHING.shape[1])), full["AAPL"].index, NOTHING.columns)
     monkeypatch.setattr(predict, "chips_for", lambda _: chips[: full["AAPL"].index[today]])
 
     frame = clean(full["AAPL"])

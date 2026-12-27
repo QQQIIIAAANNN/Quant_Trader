@@ -8,25 +8,33 @@
 import numpy as np
 import pandas as pd
 
-from quant_trader.data.chips import BALANCES, FLOWS
+from quant_trader.data.chips import BALANCES, FLOWS, ORDERS
 from quant_trader.forecast.features import opening_gap
 
 IMPACTS = ["impact_gap", "impact_quoted", "impact_body"]  # 沒有報價時的跳空、有報價時還差多少、開盤到收盤
 USUAL, WEEK = 120, 5  # 籌碼平常的大小取近幾個交易日的方均根；近一週的平均
 CLIP = 8.0  # 籌碼變動截斷在平常的幾倍
+AFTER = 5.0  # 盤後委託的截斷；1 代表淨額是平常成交量的 1%，5 是 25%
 HABIT = 20  # 個股習性每隔幾個交易日減半
 LIMIT = 0.5  # 漲跌截斷在日波動的幾倍；看通常往哪個方向，不受少數大漲大跌左右
 MEMORY, PENALTY = 250, 200  # 估計影響時，過去資料權重的半衰期（交易日）；嶺迴歸的懲罰
 LOT = 1000  # 一張的股數
 
 
+def after_signals(chips, volume):
+    """盤後還想用收盤價買進（負的是賣出）多少：相對平常成交量的大小，與占全部盤後委託的比例。"""
+    wanted = chips.after_buy - chips.after_sell
+    size = np.sign(wanted) * np.sqrt(100 * wanted.abs() / volume)
+    return pd.DataFrame(dict(after=size.clip(-AFTER, AFTER), after_share=wanted / (chips[list(ORDERS)].sum(axis=1) + 1)))
+
+
 def chip_signals(frame, chips):
-    """買賣超與融資融券餘額的變動，除以各自平常的大小，取當天與近一週平均；融資水位是餘額相對平常成交量。"""
+    """買賣超與融資融券餘額的變動，除以各自平常的大小；連同盤後的委託，取當天與近一週平均。融資水位是餘額相對平常成交量。"""
+    volume = frame.volume.rolling(60, min_periods=20).mean() / LOT
     today = chips[list(FLOWS)].join(chips[list(BALANCES)].diff())
     usual = np.sqrt((today**2).rolling(USUAL, min_periods=20).mean()).clip(lower=1)
-    today = (today / usual).clip(-CLIP, CLIP)
+    today = (today / usual).clip(-CLIP, CLIP).join(after_signals(chips, volume.reindex(chips.index)))
     out = today.join(today.rolling(WEEK, min_periods=1).mean(), rsuffix="_week").reindex(frame.index)
-    volume = frame.volume.rolling(60, min_periods=20).mean() / LOT
     return out.assign(margin_level=np.log((chips.margin.reindex(frame.index) + 1) / volume))
 
 

@@ -89,6 +89,12 @@ def stats(store, rows):
     return *train.baseline(store, rows, opening), store.x.mean(0), store.x.std(0) + 1e-6, opening, quoted
 
 
+def randomize(model):
+    """模型從不修正起點開始；給輸出層隨機權重，輸入才會影響預測。"""
+    for part in (model.near, model.later):
+        torch.nn.init.normal_(part[-1].weight, std=0.1)
+
+
 def test_training_rows_expire_before_the_cut(store):
     cut = store.day[len(store.day) // 4]
     wide = store.before(cut, "wide")
@@ -156,9 +162,18 @@ def test_losses_start_from_the_historical_volatility_baseline(store, rows):
     np.testing.assert_allclose(up, prior[store.market[rows]], rtol=1e-5)
 
 
+def test_next_day_and_later_days_are_learned_apart(store, rows, stats):
+    model = network.Forecaster("features", None, *stats)
+    before = model.predict(store, rows)
+    torch.nn.init.normal_(model.near[-1].weight, std=0.1)
+    quantiles, chance = (np.isclose(a, b).all(axis=0) for a, b in zip(before, model.predict(store, rows)))
+    np.testing.assert_array_equal(quantiles.all(axis=1), [d > 1 for d, _ in panel.TARGETS])
+    np.testing.assert_array_equal(chance[: len(panel.HORIZONS)], [h > 1 for h in panel.HORIZONS])  # 假資料沒有同業可比強弱
+
+
 def test_quotes_are_hidden_while_training(store, rows, stats):
     model = network.Forecaster("features", None, *stats, hide=1.0)
-    torch.nn.init.normal_(model.head.weight, std=0.1)
+    randomize(model)
     window, stamp, x, market = store.batch(rows[-8:])[0]
     blind = torch.where(torch.tensor(np.isin(store.columns, QUOTES)), 0, x)
     assert not torch.equal(x, blind)
@@ -173,7 +188,7 @@ def test_quotes_are_hidden_while_training(store, rows, stats):
 
 def test_second_stage_starts_from_the_features_model(store, rows, stats):
     first = network.Forecaster("features", None, *stats)
-    torch.nn.init.normal_(first.head.weight, std=0.1)
+    randomize(first)
     expected = first.predict(store, rows)
     second = network.Forecaster("features", None, *stats, start=first).train()
     assert not second.start.training and not any(p.requires_grad for p in second.start.parameters())
@@ -205,6 +220,13 @@ def test_finished_run_is_not_trained_again(small, store):
         torch.testing.assert_close(value, before[name], rtol=0, atol=0)
 
 
+def test_weights_of_an_older_network_are_refused(small):
+    state = torch.load(small / "model.pt")
+    torch.save({name.replace("near", "body"): value for name, value in state.items()}, small / "model.pt")
+    with pytest.raises(ValueError, match="重跑"):
+        train.restore("features", "small")
+
+
 def test_changed_settings_need_a_new_folder(small, store, monkeypatch):
     monkeypatch.setitem(train.CFG["runs"]["features"], "seed", 7)
     with pytest.raises(ValueError):
@@ -223,7 +245,7 @@ def test_dropped_inputs_have_no_effect(store, monkeypatch):
     monkeypatch.setitem(train.CFG["periods"], "small", dict(train=cut))
     monkeypatch.setitem(train.CFG["runs"], "features", train.settings("features") | dict(drop=["vol5", "gap"]))
     model = train.create("features", "small", store).eval()
-    torch.nn.init.normal_(model.head.weight, std=0.1)
+    randomize(model)
     window, stamp, x, market = store.batch(np.arange(4))[0]
     for name, same in dict(vol5=True, gap=True, vol20=False).items():
         changed = x.clone()
@@ -235,7 +257,7 @@ def test_dropped_inputs_have_no_effect(store, monkeypatch):
 def test_only_the_opened_version_sees_the_opening_price(store, monkeypatch, run, unseen, seen):
     monkeypatch.setitem(train.CFG["periods"], "small", dict(train=store.day[np.isfinite(store.y).all(axis=1)].max()))
     model = train.create(run, "small", store).eval()
-    torch.nn.init.normal_(model.head.weight, std=0.1)
+    randomize(model)
     window, stamp, x, market = store.batch(np.arange(4))[0]
     for names, same in ((unseen, True), (seen, False)):
         changed = x.clone()
@@ -252,7 +274,7 @@ def test_opened_version_starts_from_the_opening_price(store, monkeypatch):
 
 def test_noise_is_added_only_while_training(store, rows, stats):
     model = network.Forecaster("features", None, *stats, noise=0.5)
-    torch.nn.init.normal_(model.head.weight, std=0.1)
+    randomize(model)
     inputs = store.batch(rows[:4])[0]
     first, second = (model.train()(*inputs)[0] for _ in range(2))
     assert not torch.equal(first, second)

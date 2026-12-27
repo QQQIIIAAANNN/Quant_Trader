@@ -3,6 +3,7 @@
 直接輸出未來 K 線的分位數，不逐根抽樣：訓練目標就是評估指標，也不會累積自迴歸誤差。
 features 版只用數值特徵，從「歷史波動 × 訓練期分位數」平移預期的開盤跳空後開始學修正；
 Kronos 各版本再從訓練好的 features 版開始學修正，兩者的差距就是 Kronos 的貢獻。
+隔日與之後的預測各用一個小網路：隔日看得到開盤前的報價，值得學得細；之後雜訊大，學太快會記住雜訊。
 """
 
 import subprocess
@@ -16,7 +17,7 @@ from torch.nn.functional import binary_cross_entropy, binary_cross_entropy_with_
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import resolve_path
 from quant_trader.forecast.features import QUOTES
-from quant_trader.forecast.panel import CONTEXT, TARGETS
+from quant_trader.forecast.panel import CONTEXT, HORIZONS, TARGETS
 
 MODELS = resolve_path("data/models")
 SOURCE = MODELS / "Kronos"
@@ -25,6 +26,7 @@ TAUS = CFG["quantiles"]
 HIDDEN = 256
 CLIP = 5.0
 OUTLIER = 15.0  # 標準化目標超過此值時截斷，避免單筆異常主導損失
+NEXT = np.array([d == 1 for d, _ in TARGETS])  # 屬於隔日的價格目標
 
 
 def upstream():
@@ -71,6 +73,17 @@ def normalize(window):
     return ((window - mean) / std).clamp(-CLIP, CLIP)
 
 
+def layers(inputs, outputs, dropout):
+    """輸出從 0 開始，也就是還沒訓練時不修正起點。"""
+    last = nn.Linear(HIDDEN, outputs)
+    nn.init.zeros_(last.weight)
+    nn.init.zeros_(last.bias)
+    return nn.Sequential(
+        nn.Linear(inputs, HIDDEN), nn.GELU(), nn.Dropout(dropout),
+        nn.Linear(HIDDEN, HIDDEN), nn.GELU(), nn.Dropout(dropout), last,
+    )  # fmt: skip
+
+
 def pinball(quantiles, target):
     """quantiles：[…, 分位數]；target：[…]。回傳與 quantiles 同形狀的損失。"""
     tau = torch.tensor(TAUS, device=quantiles.device)
@@ -109,13 +122,10 @@ class Forecaster(nn.Module):
             self.register_buffer(name, torch.as_tensor(value, dtype=torch.float32))
         self.register_buffer("root", torch.tensor([d**0.5 for d, _ in TARGETS]), persistent=False)
         self.shape = base.shape[1:]
-        self.body = nn.Sequential(
-            nn.Linear(width + len(center) + len(base), HIDDEN), nn.GELU(), nn.Dropout(dropout),
-            nn.Linear(HIDDEN, HIDDEN), nn.GELU(), nn.Dropout(dropout),
-        )  # fmt: skip
-        self.head = nn.Linear(HIDDEN, int(np.prod(self.shape)) + prior.shape[1])
-        nn.init.zeros_(self.head.weight)
-        nn.init.zeros_(self.head.bias)
+        tomorrow = np.r_[NEXT.repeat(self.shape[1]), np.tile(np.array(HORIZONS) == 1, 2)]
+        self.register_buffer("tomorrow", torch.as_tensor(tomorrow), persistent=False)
+        inputs = width + len(center) + len(base)
+        self.near, self.later = (layers(inputs, int(part.sum()), dropout) for part in (tomorrow, ~tomorrow))
 
     def train(self, mode=True):
         """作為起點的 features 版固定不動，維持推論模式。"""
@@ -148,7 +158,9 @@ class Forecaster(nn.Module):
         parts = [x, one_hot(market, len(self.base)).to(x.dtype)[:, None].expand(-1, span, -1)]
         if self.arm != "features":
             parts.insert(0, self.encode(window, stamp, span))
-        out = self.head(self.body(torch.cat(parts, dim=-1)))
+        joined = torch.cat(parts, dim=-1)
+        out = joined.new_empty(*joined.shape[:-1], len(self.tomorrow))
+        out[..., self.tomorrow], out[..., ~self.tomorrow] = self.near(joined), self.later(joined)
         size = self.shape[0] * self.shape[1]
         if self.start:
             quantiles, logits = self.start(window, stamp, raw, market)
@@ -157,17 +169,20 @@ class Forecaster(nn.Module):
             quantiles, logits = self.base[market][:, None] + gap[..., None], torch.logit(self.prior[market])[:, None]
         return quantiles + out[..., :size].unflatten(-1, self.shape), logits + out[..., size:]
 
-    def groups(self, lr_head, lr_backbone):
-        """編碼器與輸出層分開設定學習率。"""
+    def groups(self, settings):
+        """隔日、之後與 Kronos 編碼器分開設定學習率。"""
+        later = [*self.later.parameters()]
         inner = [p for p in self.backbone.parameters() if p.requires_grad] if self.arm != "features" else []
-        known = {id(p) for p in inner}
-        outer = [p for p in self.parameters() if p.requires_grad and id(p) not in known]
-        return [dict(params=outer, lr=lr_head), dict(params=inner, lr=lr_backbone)]
+        known = {id(p) for p in later + inner}
+        rest = [p for p in self.parameters() if p.requires_grad and id(p) not in known]
+        parts = dict(lr_head=rest, lr_later=later, lr_backbone=inner)
+        return [dict(params=params, lr=settings[name]) for name, params in parts.items()]
 
     def loss(self, store, rows, allowed, settings):
         inputs, y, trend, mask = store.batch(rows, settings["span"], allowed)
         quantiles, logits = self(*inputs)
-        price = pinball(quantiles, y.clamp(-OUTLIER, OUTLIER)).mean((-1, -2))
+        price = pinball(quantiles, y.clamp(-OUTLIER, OUTLIER)).mean(-1)
+        price = price[..., NEXT].mean(-1) + price[..., ~NEXT].mean(-1)  # 隔日與之後各自平均
         direction = binary_cross_entropy_with_logits(logits, trend, reduction="none").mean(-1)
         return ((price + settings["direction_weight"] * direction) * mask).sum() / mask.sum()
 

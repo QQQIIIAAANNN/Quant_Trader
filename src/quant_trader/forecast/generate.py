@@ -95,8 +95,8 @@ class Generator(nn.Module):
         self.tokenizer.eval()
         return self
 
-    def groups(self, lr_head, lr_backbone):
-        return [dict(params=self.backbone.parameters(), lr=lr_backbone)]
+    def groups(self, settings):
+        return [dict(params=self.backbone.parameters(), lr=settings["lr_backbone"])]
 
     def tokens(self, store, rows):
         """樣本前 CONTEXT 根與後 LAST 根的 token；只用前段的平均與標準差。"""

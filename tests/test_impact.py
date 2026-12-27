@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from quant_trader.data import chips
-from quant_trader.forecast.impact import HABIT, LIMIT, USUAL, WEEK, chip_signals, effect, estimate, habit_signals
+from quant_trader.forecast.impact import AFTER, HABIT, LIMIT, USUAL, WEEK, chip_signals, effect, estimate, habit_signals
 
 DAYS, STOCKS = 300, 80
 
@@ -61,6 +61,17 @@ def test_chips_are_relative_to_their_usual_size():
     np.testing.assert_allclose(recent.iloc[-1], last)
 
 
+def test_unfilled_orders_after_the_close_are_relative_to_the_volume():
+    index = pd.bdate_range("2024-01-01", periods=60)
+    table = chip_table(index, after_buy=80.0, after_sell=0.0, after_done=0.0)
+    table.iloc[-3:, -3:] = [[0, 20, 59], [1500, 0, 0], [np.nan] * 3]
+    out = chip_signals(bars(index), table)  # 平常每天成交 2000 張
+    assert out.after.iloc[30] == pytest.approx(2) and out.after_share.iloc[30] == pytest.approx(1, abs=0.02)
+    assert out.after.iloc[-3] == pytest.approx(-1) and out.after_share.iloc[-3] == pytest.approx(-0.25)
+    assert out.after.iloc[-2] == AFTER and np.isnan(out.after.iloc[-1])
+    assert out.after_week.iloc[-2] == pytest.approx((2 * 3 - 1 + AFTER) / WEEK)
+
+
 def test_unpublished_chips_have_no_effect():
     index = pd.bdate_range("2024-01-01", periods=USUAL)
     table = chip_table(index, foreign=1e6, trust=1e3, dealer=1.0, margin=1e4, short=1.0)
@@ -82,7 +93,7 @@ def test_habit_is_what_recent_days_had_in_common():
     assert changed.habit_gap.iloc[150] > out.habit_gap.iloc[150]
 
 
-def test_sources_are_combined_by_day():
+def test_sources_are_combined_by_day(monkeypatch):
     rows = pd.DataFrame(
         [
             ("2014-11-28", "Foreign_Investor", 500, 200), ("2014-11-28", "Investment_Trust", 0, 70), ("2014-11-28", "Dealer", 90, 40),
@@ -91,8 +102,14 @@ def test_sources_are_combined_by_day():
     )  # fmt: skip
     assert chips.net_bought(rows).to_numpy().tolist() == [[300, -70, 50], [100, 0, 30]]
     held = pd.DataFrame(dict(date=["2014-11-28"], MarginPurchaseTodayBalance=[7], ShortSaleTodayBalance=[2]))
-    assert chips.balances(held).to_numpy().tolist() == [[7, 2]]
-    assert chips.net_bought(rows.iloc[:0]).empty and chips.balances(held.iloc[:0]).empty
+    assert chips.picked(held, chips.BALANCES).to_numpy().tolist() == [[7, 2]]
+    assert chips.net_bought(rows.iloc[:0]).empty and chips.picked(held.iloc[:0], chips.BALANCES).empty
+    ordered = pd.DataFrame(dict(date=["2014-12-01"], unfilled_buy_volume=[4], unfilled_sell_volume=[1], volume=[9]))
+    tables = dict(BuySell=rows, ShortSale=held, FixedPriceTrading=ordered)
+    monkeypatch.setattr(chips, "finmind", lambda dataset, **_: next(t for name, t in tables.items() if dataset.endswith(name)))
+    out = chips.fetch_chips("2330.TW")
+    assert list(out) == list(chips.NOTHING) and len(out) == 2
+    assert out.fillna(-1).to_numpy().tolist() == [[300, -70, 50, 7, 2, -1, -1, -1], [100, 0, 30, -1, -1, 4, 1, 9]]
 
 
 def test_updates_download_only_recent_days(tmp_path, monkeypatch):
@@ -113,3 +130,14 @@ def test_updates_download_only_recent_days(tmp_path, monkeypatch):
     saved = chips.chips_for("2330.TW")
     assert asked[-1] > "2026-11-20" and saved.index.equals(days) and saved.margin[asked[-1] :].eq(5).all()
     assert chips.chips_for("AAPL").empty
+
+
+def test_files_without_the_new_columns_are_downloaded_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(chips, "CACHE", tmp_path)
+    days, asked = pd.bdate_range("2026-11-02", periods=30, name="date"), []
+    monkeypatch.setattr(chips, "fetch_chips", lambda _, since: asked.append(str(since)) or chip_table(days, foreign=1.0))
+    old = chips.path_of("2330.TW")
+    old.parent.mkdir(parents=True)
+    chip_table(days, foreign=1.0).drop(columns=list(chips.ORDERS)).to_parquet(old)
+    chips.update_chips("2330.TW")
+    assert asked == [chips.SINCE] and chips.chips_for("2330.TW").columns.equals(chips.NOTHING.columns)
