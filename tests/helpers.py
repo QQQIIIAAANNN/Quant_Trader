@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 
+from quant_trader.data.disposition import NOTHING
 from quant_trader.data.quotes import COLUMNS
 from quant_trader.forecast import panel
 from quant_trader.forecast.features import clean, features
@@ -50,6 +51,6 @@ def build(raw, quotes=None):
     """回傳清理後的行情、樣本位置、目標、到期日、波動與輸入表。"""
     frame = clean(raw)
     quotes = quoted(raw) if quotes is None else quotes
-    x = features(frame, state(raw.index), "US", reported("2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z"), quotes)
+    x = features(frame, state(raw.index), "US", reported("2010-10-20T21:00:00Z", "2011-01-20T21:00:00Z"), quotes, NOTHING)
     rows, y, end, vol = panel.samples(frame, x)
     return frame, rows, y, end, vol, x.astype(np.float32).iloc[rows]

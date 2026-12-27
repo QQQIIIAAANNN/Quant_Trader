@@ -63,10 +63,11 @@ def make_store():
     for seed in range(2):
         frame, rows, y, end, vol, x = build(bars(seed))
         day, core = frame.index[rows].to_numpy(), np.arange(len(rows)) % 2 == 0
+        price = frame.close.to_numpy()[rows] if seed == 0 else np.full(len(rows), np.nan)  # 美股不記實際價格
         parts.append(
             dict(bars=frame[panel.FIELDS].to_numpy(np.float32), stamps=panel.stamps(frame.index),
                  segment=frame.segment.to_numpy(), pos=rows, code=np.zeros(len(rows), int), symbols=np.array(["A"]),
-                 columns=x.columns.to_numpy(str), day=day, end=end, core=core, vol=vol, y=y, x=x.to_numpy(),
+                 columns=x.columns.to_numpy(str), day=day, end=end, core=core, vol=vol, price=price, y=y, x=x.to_numpy(),
                  trend=panel.trend_labels(y, vol, day, core))
         )  # fmt: skip
     return network.Store(parts, "cpu")

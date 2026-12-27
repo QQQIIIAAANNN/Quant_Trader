@@ -26,6 +26,7 @@ FINMIND_URL = "https://api.finmindtrade.com/api/v4/data"
 EXCLUDED = re.compile(r"ETF|ETN|存託|受益|指數|Index|所有證券")
 NOT_COMMON = re.compile(r"\b(ETF|Fund|Trust|Notes|Bonds?|Warrants?|Rights?|Units?|Preferred|Depositary Shares?)\b", re.I)
 LIMIT_MOVE = 0.11  # 台股漲跌幅上限 10%（2015 年前 7%）
+WAITS = {402: 600, 429: 600, 307: 40}  # FinMind 額度用完、證交所隨機拒絕時，隔幾秒重試
 
 
 def finmind(dataset, **params):
@@ -120,10 +121,11 @@ def patient(fetch, *args):
         except YFRateLimitError:
             time.sleep(120)
         except requests.HTTPError as e:
-            if e.response.status_code not in (402, 429):
+            wait = WAITS.get(e.response.status_code)
+            if wait is None:
                 raise
-            print("FinMind 額度用完，等待", time.strftime("%H:%M"), flush=True)
-            time.sleep(600)
+            print(f"來源暫時不提供（{e.response.status_code}），{wait} 秒後重試", time.strftime("%H:%M"), flush=True)
+            time.sleep(wait)
 
 
 def bars_for(symbol):

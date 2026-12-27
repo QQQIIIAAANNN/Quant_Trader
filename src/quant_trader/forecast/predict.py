@@ -22,8 +22,10 @@ import torch
 import yfinance as yf
 
 from quant_trader.config import FORECAST as CFG
+from quant_trader.data import disposition
 from quant_trader.data.chips import chips_for, fetch_chips
-from quant_trader.data.market import clean_ohlcv, normalize_ohlcv
+from quant_trader.data.dividends import reference_ratio
+from quant_trader.data.market import PRICE_COLUMNS, clean_ohlcv, normalize_ohlcv
 from quant_trader.data.quotes import INDEX, fetch_quotes, futures_now, is_taiwan, premarket_move, quotes_for
 from quant_trader.data.reports import fetch_reports, reports_for
 from quant_trader.data.sessions import following_days
@@ -33,6 +35,7 @@ from quant_trader.forecast.impact import IMPACTS, effect, signals
 from quant_trader.forecast.network import TAUS
 from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, OUT, TARGETS, gaps_path, impact_path, stamps
 from quant_trader.forecast.peers import peer_moves
+from quant_trader.forecast.prices import STOCK, tradable
 from quant_trader.forecast.train import LIVE, restore, settings
 
 MARKETS = list(CFG["markets"])
@@ -42,6 +45,7 @@ DAILY = dict(Open="first", High="max", Low="min", Close="last", Volume="sum")
 QUOTE = dict(High="regularMarketDayHigh", Low="regularMarketDayLow", Close="regularMarketPrice", Volume="regularMarketVolume")
 PEER_DAYS = 1500  # 推估其他股票影響的紀錄長度（交易日）
 CHIP_DAYS = pd.Timedelta(days=300)  # 籌碼的紀錄長度（日曆天），足以算出平常的大小
+HELD_DAYS = pd.Timedelta(days=60)  # 重抓最近幾天的處置公告（日曆天）
 WORKERS = 6
 
 
@@ -65,6 +69,25 @@ def recent(symbol):
     bars = clean_ohlcv(normalize_ohlcv(frame))
     if session["start"] <= pd.Timestamp.now(tz="UTC") < session["end"]:
         bars.loc[session["start"].tz_localize(None).normalize() :, ["high", "low", "close", "volume"]] = np.nan
+    if STOCK.fullmatch(symbol):
+        return from_reference(symbol, bars, adjusted=(daily.Dividends > 0) | (daily["Stock Splits"] > 0))
+    return bars
+
+
+def from_reference(symbol, bars, adjusted):
+    """下一個交易日除權息時，過去的價格先換成從開盤參考價起算；Yahoo 最快要到當天才調整，adjusted 是已經調整的日子。"""
+    closed = bars.close.dropna().index[-1]
+    following = next_session("TW", closed)
+    if following in adjusted.index[adjusted].tz_localize(None).normalize():
+        return bars
+    try:
+        ratio = reference_ratio(symbol, bars.close[closed], following)
+    except requests.RequestException as error:
+        print(f"{symbol} 的除權息公告暫時抓不到，沒有確認下一個交易日是否除權息：{error}")
+        return bars
+    if ratio != 1:
+        print(f"{symbol} {following:%m-%d} 除權息，從開盤參考價 {bars.close[closed] * ratio:,.2f} 開始預測")
+        bars.loc[:closed, PRICE_COLUMNS] *= ratio
     return bars
 
 
@@ -99,6 +122,17 @@ def latest_chips(symbol, day):
     if day not in chips.index:
         print(f"{symbol} 沒有 {day:%Y-%m-%d} 的法人與融資融券資料，這次沒有納入")
     return chips
+
+
+def latest_dispositions(day):
+    """台股到執行當下的處置公告；來源連不上時沿用已存的紀錄。"""
+    table = disposition.dispositions()
+    for url in disposition.SOURCES:
+        try:
+            table = disposition.merged(table, disposition.fetch_dispositions(url, day - HELD_DAYS, pd.Timestamp.now()))
+        except requests.RequestException as error:
+            print(f"處置公告暫時抓不到，沿用已存的紀錄：{error}")
+    return table
 
 
 def typed_quotes(pairs):
@@ -163,10 +197,11 @@ def opening_move(bars, following):
     return np.log(bars.open.reindex([following]) / bars.close.dropna().iloc[-1]).rename("open")
 
 
-def inputs(symbol, load, quotes, peers):
+def inputs(symbol, load, quotes, peers, held):
     """最近一個收盤日的模型輸入，與換算價格需要的資訊；計算方式和訓練樣本相同。
 
-    load：依代號讀取日 K；quotes：依下一個交易日與代號讀取報價；peers：依市場與下一個交易日讀取其他股票推估的跳空。
+    load：依代號讀取日 K；quotes：依下一個交易日與代號讀取報價；peers：依市場與下一個交易日讀取其他股票推估的跳空；
+    held：依收盤日讀取台股的處置公告。
     """
     market = "TW" if is_taiwan(symbol) else "US"
     calendar = CFG["markets"][market]["calendar"]
@@ -179,7 +214,8 @@ def inputs(symbol, load, quotes, peers):
     peer = peers(market, following).reindex(columns=[symbol]).set_axis(["peer"], axis=1)
     now = known[symbol].join([peer, opening_move(load(symbol), following)], how="outer")
     chips = latest_chips(symbol, day) if market == "TW" else chips_for(symbol)
-    x = features(frame, state, market, latest_reports(symbol), now)
+    cases = disposition.of(symbol, held(day)) if market == "TW" else disposition.NOTHING
+    x = features(frame, state, market, latest_reports(symbol), now, cases)
     impact = effect(signals(frame, x, chips).iloc[-1].to_numpy(), **np.load(impact_path(market)))
     x = pd.concat([x.iloc[-1], pd.Series(impact, IMPACTS)])
     window = frame.iloc[-CONTEXT:]
@@ -220,7 +256,8 @@ def infer(symbols, run, pairs=()):
     def peers(market, following):
         return peers_until(market, following, others_quotes(market, following, taiwan, quotes))
 
-    arrays, infos = zip(*(inputs(symbol, load, quotes, peers) for symbol in symbols))
+    held = functools.cache(latest_dispositions)
+    arrays, infos = zip(*(inputs(symbol, load, quotes, peers, held) for symbol in symbols))
     if settings(run)["opened"]:
         if early := [info["symbol"] for info in infos if not info["opened"]]:
             raise ValueError(f"還沒有 {'、'.join(early)} 或大盤今天的開盤價；開盤前請用 {CFG['live']} 版")
@@ -229,6 +266,8 @@ def infer(symbols, run, pairs=()):
     if x.shape[-1] != len(model.center):
         raise ValueError(f"{run} 的權重是用舊的輸入項目訓練的；請先重跑 panel 與 train")
     quantiles, chance = model.infer(window, stamp.long(), x, market)
+    close = np.array([info["close"] if STOCK.fullmatch(info["symbol"]) else np.nan for info in infos])
+    quantiles = tradable(quantiles, close, np.array([info["vol"] for info in infos]), np.array([info["day"] for info in infos], "datetime64[D]"))
     return list(zip(infos, quantiles, chance, strict=True))
 
 

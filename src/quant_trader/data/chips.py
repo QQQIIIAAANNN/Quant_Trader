@@ -1,6 +1,7 @@
 """台股籌碼：三大法人每天的買賣超（股），融資、融券餘額（張），與盤後定價交易的委託（張）；取自 FinMind，每天晚上公布。
 
 盤後定價是 14:00～14:30 以當天收盤價撮合；沒成交的買量與賣量，代表收盤後還有多少人想用這個價格買賣。
+撮合的價格（price）就是當天實際的收盤價，沒有還原股利與分割。
 """
 
 from datetime import date
@@ -18,7 +19,8 @@ FLOWS = dict(
 )  # fmt: skip
 BALANCES = dict(margin="MarginPurchaseTodayBalance", short="ShortSaleTodayBalance")
 ORDERS = dict(after_buy="unfilled_buy_volume", after_sell="unfilled_sell_volume", after_done="volume")
-NOTHING = pd.DataFrame(index=pd.DatetimeIndex([], name="date"), columns=[*FLOWS, *BALANCES, *ORDERS], dtype=float)
+AFTER_HOURS = ORDERS | dict(price="price")
+NOTHING = pd.DataFrame(index=pd.DatetimeIndex([], name="date"), columns=[*FLOWS, *BALANCES, *AFTER_HOURS], dtype=float)
 
 
 def net_bought(rows):
@@ -42,7 +44,7 @@ def fetch_chips(symbol, since=SINCE):
     asked = dict(data_id=symbol.split(".")[0], start_date=str(since))
     bought = net_bought(finmind("TaiwanStockInstitutionalInvestorsBuySell", **asked))
     held = picked(finmind("TaiwanStockMarginPurchaseShortSale", **asked), BALANCES)
-    ordered = picked(finmind("TaiwanStockAfterHoursFixedPriceTrading", **asked), ORDERS)
+    ordered = picked(finmind("TaiwanStockAfterHoursFixedPriceTrading", **asked), AFTER_HOURS)
     return bought.join([held, ordered], how="outer")
 
 

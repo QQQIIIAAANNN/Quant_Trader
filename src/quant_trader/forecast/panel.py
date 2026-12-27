@@ -15,6 +15,7 @@ import pandas as pd
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.config import resolve_path
+from quant_trader.data import disposition
 from quant_trader.data.chips import chips_for
 from quant_trader.data.market import PRICE_COLUMNS
 from quant_trader.data.quotes import quotes_for
@@ -69,19 +70,29 @@ def impact_path(market):
     return OUT / f"{market}_impact.npz"
 
 
+def actual_price(close, seen):
+    """還原後的收盤價換算成實際價格；seen：有紀錄的日子的實際收盤價。
+
+    以下一個交易日的還原倍數計算，除權息前一天得到的就是隔天的開盤參考價。沒有紀錄的股票是 NaN。
+    """
+    factor = (seen.where(seen > 0).reindex(close.index) / close).bfill().ffill()
+    return close * factor.shift(-1).fillna(factor)
+
+
 def prepare(symbol, peer, market, state):
     """單一股票的行情與樣本；peer 是其他股票報價推估的跳空，其餘與其他股票無關，可平行處理。"""
     frame = clean(bars_for(symbol))
     if len(frame) <= CONTEXT + LAST:
         return None
     quotes = quotes_for(symbol).join([peer.rename("peer"), opening_gap(frame).rename("open")], how="outer")
-    x = features(frame, state, market, reports_for(symbol), quotes)
+    x = features(frame, state, market, reports_for(symbol), quotes, disposition.of(symbol, disposition.dispositions()))
     rows, y, end, vol = samples(frame, x)
+    chips = chips_for(symbol)
     return dict(
         symbol=symbol, value=trading_value(frame), columns=x.columns.to_numpy(str),
         bars=frame[FIELDS].to_numpy(np.float32), stamps=stamps(frame.index), segment=frame.segment.to_numpy(np.int32),
         rows=rows, day=frame.index.to_numpy()[rows], y=y, end=end, vol=vol, x=x.to_numpy(np.float32)[rows],
-        signal=signals(frame, x, chips_for(symbol)).to_numpy(np.float32)[rows],
+        signal=signals(frame, x, chips).to_numpy(np.float32)[rows], price=actual_price(frame.close, chips.price).to_numpy()[rows],
     )  # fmt: skip
 
 
@@ -129,20 +140,20 @@ def build(market):
         if not keep.any():
             continue
         code = np.full(keep.sum(), len(names))
-        parts.append((s["rows"][keep] + offset, code, position[keep], *(s[k][keep] for k in ("day", "end", "vol", "y", "x", "signal"))))
+        parts.append((s["rows"][keep] + offset, code, position[keep], *(s[k][keep] for k in ("day", "end", "vol", "price", "y", "x", "signal"))))
         names.append(s["symbol"])
         bars.append(s["bars"])
         times.append(s["stamps"])
         segments.append(s["segment"] + break_id)
         offset, break_id = offset + len(s["bars"]), segments[-1][-1] + 1
-    pos, code, position, day, end, vol, y, x, signal = (np.concatenate(p) for p in zip(*parts))
+    pos, code, position, day, end, vol, price, y, x, signal = (np.concatenate(p) for p in zip(*parts))
     core, columns = position <= settings["top"], stocks[0]["columns"]
     impact, latest = estimate(signal, missed(columns, x, y), day, core)
     np.savez(impact_path(market), **latest)
     np.savez(
         OUT / f"{market}.npz", bars=np.concatenate(bars), stamps=np.concatenate(times), segment=np.concatenate(segments),
         symbols=np.array(names), columns=np.array([*columns, *IMPACTS]), x=np.concatenate([x, impact], axis=1),
-        pos=pos, code=code, core=core, vol=vol, y=y,
+        pos=pos, code=code, core=core, vol=vol, price=price, y=y,
         day=day.astype("datetime64[D]"), end=end.astype("datetime64[D]"), trend=trend_labels(y, vol, day, core),
     )  # fmt: skip
     print(market, "股票", len(names), "樣本", len(pos), "主要股票樣本", core.sum(), day.min(), day.max(), flush=True)

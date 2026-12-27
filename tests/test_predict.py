@@ -8,7 +8,7 @@ pytest.importorskip("torch")
 
 from helpers import bars, quoted, reported  # noqa: E402
 from quant_trader.config import FORECAST as CFG  # noqa: E402
-from quant_trader.data.chips import NOTHING  # noqa: E402
+from quant_trader.data import chips, disposition  # noqa: E402
 from quant_trader.data.quotes import INDEX  # noqa: E402
 from quant_trader.forecast import panel, predict  # noqa: E402
 from quant_trader.forecast.features import OPENED, clean, features, market_state  # noqa: E402
@@ -38,19 +38,19 @@ def test_live_inputs_equal_the_training_sample(monkeypatch, tmp_path, opened):
     monkeypatch.setattr(predict, "next_session", lambda market, last: following)
     monkeypatch.setattr(predict, "fetch_reports", lambda symbol: REPORTS)
     rng = np.random.default_rng(0)
-    chips = pd.DataFrame(rng.uniform(1, 1e6, (len(full["AAPL"]), NOTHING.shape[1])), full["AAPL"].index, NOTHING.columns)
-    monkeypatch.setattr(predict, "chips_for", lambda _: chips[: full["AAPL"].index[today]])
+    known_chips = pd.DataFrame(rng.uniform(1, 1e6, (len(full["AAPL"]), chips.NOTHING.shape[1])), full["AAPL"].index, chips.NOTHING.columns)
+    monkeypatch.setattr(predict, "chips_for", lambda _: known_chips[: full["AAPL"].index[today]])
 
     frame = clean(full["AAPL"])
-    whole = features(frame, market_state("US", full.get, quotes=moves.get), "US", REPORTS, moves["AAPL"])
+    whole = features(frame, market_state("US", full.get, quotes=moves.get), "US", REPORTS, moves["AAPL"], disposition.NOTHING)
     whole[OPENED] *= opened  # 開盤前看不到開盤價
-    signal = signals(frame, whole, chips).iloc[today].to_numpy()
+    signal = signals(frame, whole, known_chips).iloc[today].to_numpy()
     latest = dict(center=np.full(len(signal), 0.5), weights=rng.normal(0, 1, (len(signal), len(IMPACTS))))
     np.savez(tmp_path / "impact.npz", **latest)
     monkeypatch.setattr(predict, "impact_path", lambda _: tmp_path / "impact.npz")
 
     (window, stamp, x, market), info = predict.inputs(
-        "AAPL", known, lambda _, name: moves[name][:following].drop(columns=["peer", "open"]), lambda *_: peers[:following]
+        "AAPL", known, lambda _, name: moves[name][:following].drop(columns=["peer", "open"]), lambda *_: peers[:following], held=None,  # 美股沒有處置
     )
     rows, *_ = panel.samples(frame, whole)
     assert today in rows and info["day"] == frame.index[today] and predict.MARKETS[market] == "US"
@@ -61,24 +61,36 @@ def test_live_inputs_equal_the_training_sample(monkeypatch, tmp_path, opened):
     np.testing.assert_array_equal(stamp, panel.stamps(frame.index[today + 1 - panel.CONTEXT : today + 1]))
 
 
-def fake_model(monkeypatch, infos, inputs):
-    """假的模型與輸入；模型是用 inputs 個輸入項目訓練的，現在每檔有 1 個。"""
-    model = SimpleNamespace(center=np.zeros(inputs), infer=lambda *_: (["分位數"], ["機率"]))
+def fake_model(monkeypatch, inputs, **opened):
+    """假的模型與輸入；模型是用 inputs 個輸入項目訓練的，現在每檔有 1 個。opened：各檔是否已經開盤。"""
+    basic = dict(day=pd.Timestamp("2026-12-24"), close=100.3, vol=0.02)
+    infos = {s: basic | dict(symbol=s, opened=now, quotes={s: 0.01} if now else {}) for s, now in opened.items()}
+
+    def infer(window, *_):
+        return np.zeros((len(window), len(panel.TARGETS), len(predict.TAUS))), np.zeros((len(window), 6))
+
+    model = SimpleNamespace(center=np.zeros(inputs), infer=infer)
     monkeypatch.setattr(predict, "inputs", lambda symbol, *_: ((np.zeros(1),) * 4, infos[symbol]))
     monkeypatch.setattr(predict, "restore", lambda *_: SimpleNamespace(to=lambda _: model))
 
 
 def test_opened_version_waits_for_the_opening_price(monkeypatch):
-    infos = dict(AAPL=dict(symbol="AAPL", opened=True, quotes=dict(AAPL=0.01)), NVDA=dict(symbol="NVDA", opened=False, quotes={}))
-    fake_model(monkeypatch, infos, inputs=1)
+    fake_model(monkeypatch, inputs=1, AAPL=True, NVDA=False)
     monkeypatch.setitem(CFG["runs"], "after", dict(opened=True))
     assert predict.infer(["AAPL"], "after")[0][0]["quotes"] == {} and predict.infer(["AAPL"], "features")[0][0]["quotes"]
     with pytest.raises(ValueError, match="NVDA"):
         predict.infer(["AAPL", "NVDA"], "after")
 
 
+def test_only_taiwan_stocks_are_moved_to_the_exchange_steps(monkeypatch):
+    names = ["2330.TW", "8299.TWO", "0050.TW", "AAPL"]
+    fake_model(monkeypatch, 1, **dict.fromkeys(names, False))
+    tomorrow = [info["close"] * np.exp(q[0, 0] * info["vol"]) for info, q, _ in predict.infer(names, "features")]
+    np.testing.assert_allclose(tomorrow, [100.5, 100.5, 100.3, 100.3])
+
+
 def test_weights_trained_on_other_inputs_are_refused(monkeypatch):
-    fake_model(monkeypatch, dict(AAPL=dict(symbol="AAPL", opened=False, quotes={})), inputs=2)
+    fake_model(monkeypatch, inputs=2, AAPL=False)
     with pytest.raises(ValueError, match="train"):
         predict.infer(["AAPL"], "features")
 
@@ -97,6 +109,22 @@ def test_chips_fall_back_to_the_saved_ones(monkeypatch, capsys):
     monkeypatch.setattr(predict, "fetch_chips", refuse)
     monkeypatch.setattr(predict, "chips_for", lambda _: saved)
     assert predict.latest_chips("2330.TW", monday) is saved and "2024-01-08" in capsys.readouterr().out
+
+
+def test_dispositions_use_every_exchange_that_answers(monkeypatch, capsys):
+    day, cases = pd.Timestamp("2026-12-18"), ("2026-12-18", "2026-12-21", "2026-12-30", 20)
+    fresh = pd.DataFrame([("3259", *cases)], columns=list(disposition.TYPES)).astype(disposition.TYPES)
+    refused, answers = disposition.SOURCES
+
+    def fetch(url, since, until):
+        if url == refused:
+            raise predict.requests.HTTPError
+        assert since < day < until
+        return fresh
+
+    monkeypatch.setattr(predict.disposition, "dispositions", lambda: fresh.assign(code="2330"))
+    monkeypatch.setattr(predict.disposition, "fetch_dispositions", fetch)
+    assert list(predict.latest_dispositions(day).code) == ["2330", "3259"] and "沿用" in capsys.readouterr().out
 
 
 def test_taiwan_quotes_come_from_futures_and_the_command(monkeypatch):
@@ -202,6 +230,25 @@ def test_missing_days_are_filled_from_hours_and_the_closing_quote(monkeypatch):
 
     yahoo(monkeypatch, start, end, daily, hourly)  # 部分指數的報價沒有成交量
     assert predict.recent("^BSESN").close.iloc[-1] == 5.0
+
+
+def test_prices_start_from_the_reference_price_before_an_ex_dividend_day(monkeypatch, capsys):
+    friday, monday = pd.Timestamp("2024-01-05"), pd.Timestamp("2024-01-08")
+    today = pd.DataFrame(dict(open=96.0), [monday])  # 已經開盤
+    frame = pd.concat([pd.DataFrame(dict(open=99.0, high=101.0, low=98.0, close=100.0), [friday]), today])
+    days = pd.DatetimeIndex([friday, monday], tz="Asia/Taipei")
+    monkeypatch.setattr(predict, "reference_ratio", lambda symbol, close, day: 0.95 if (close, day) == (100, monday) else 1)
+    out = predict.from_reference("2330.TW", frame.copy(), pd.Series(False, days))
+    assert out.loc[friday].tolist() == pytest.approx([94.05, 95.95, 93.1, 95]) and out.open[monday] == 96
+    assert "95.00" in capsys.readouterr().out
+    pd.testing.assert_frame_equal(predict.from_reference("2330.TW", frame.copy(), pd.Series([False, True], days)), frame)  # Yahoo 已經調整
+
+    def refuse(*_):
+        raise predict.requests.ConnectionError
+
+    monkeypatch.setattr(predict, "reference_ratio", refuse)
+    pd.testing.assert_frame_equal(predict.from_reference("2330.TW", frame.copy(), pd.Series(False, days)), frame)
+    assert "2330.TW" in capsys.readouterr().out
 
 
 def test_prediction_continues_without_the_report_source(monkeypatch):

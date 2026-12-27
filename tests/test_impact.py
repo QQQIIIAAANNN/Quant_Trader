@@ -64,7 +64,7 @@ def test_chips_are_relative_to_their_usual_size():
 def test_unfilled_orders_after_the_close_are_relative_to_the_volume():
     index = pd.bdate_range("2024-01-01", periods=60)
     table = chip_table(index, after_buy=80.0, after_sell=0.0, after_done=0.0)
-    table.iloc[-3:, -3:] = [[0, 20, 59], [1500, 0, 0], [np.nan] * 3]
+    table.loc[index[-3:], list(chips.ORDERS)] = [[0, 20, 59], [1500, 0, 0], [np.nan] * 3]
     out = chip_signals(bars(index), table)  # 平常每天成交 2000 張
     assert out.after.iloc[30] == pytest.approx(2) and out.after_share.iloc[30] == pytest.approx(1, abs=0.02)
     assert out.after.iloc[-3] == pytest.approx(-1) and out.after_share.iloc[-3] == pytest.approx(-0.25)
@@ -104,12 +104,12 @@ def test_sources_are_combined_by_day(monkeypatch):
     held = pd.DataFrame(dict(date=["2014-11-28"], MarginPurchaseTodayBalance=[7], ShortSaleTodayBalance=[2]))
     assert chips.picked(held, chips.BALANCES).to_numpy().tolist() == [[7, 2]]
     assert chips.net_bought(rows.iloc[:0]).empty and chips.picked(held.iloc[:0], chips.BALANCES).empty
-    ordered = pd.DataFrame(dict(date=["2014-12-01"], unfilled_buy_volume=[4], unfilled_sell_volume=[1], volume=[9]))
+    ordered = pd.DataFrame(dict(date=["2014-12-01"], unfilled_buy_volume=[4], unfilled_sell_volume=[1], volume=[9], price=[115.0]))
     tables = dict(BuySell=rows, ShortSale=held, FixedPriceTrading=ordered)
     monkeypatch.setattr(chips, "finmind", lambda dataset, **_: next(t for name, t in tables.items() if dataset.endswith(name)))
     out = chips.fetch_chips("2330.TW")
     assert list(out) == list(chips.NOTHING) and len(out) == 2
-    assert out.fillna(-1).to_numpy().tolist() == [[300, -70, 50, 7, 2, -1, -1, -1], [100, 0, 30, -1, -1, 4, 1, 9]]
+    assert out.fillna(-1).to_numpy().tolist() == [[300, -70, 50, 7, 2, -1, -1, -1, -1], [100, 0, 30, -1, -1, 4, 1, 9, 115]]
 
 
 def test_updates_download_only_recent_days(tmp_path, monkeypatch):
@@ -138,6 +138,6 @@ def test_files_without_the_new_columns_are_downloaded_again(tmp_path, monkeypatc
     monkeypatch.setattr(chips, "fetch_chips", lambda _, since: asked.append(str(since)) or chip_table(days, foreign=1.0))
     old = chips.path_of("2330.TW")
     old.parent.mkdir(parents=True)
-    chip_table(days, foreign=1.0).drop(columns=list(chips.ORDERS)).to_parquet(old)
+    chip_table(days, foreign=1.0).drop(columns="price").to_parquet(old)
     chips.update_chips("2330.TW")
     assert asked == [chips.SINCE] and chips.chips_for("2330.TW").columns.equals(chips.NOTHING.columns)

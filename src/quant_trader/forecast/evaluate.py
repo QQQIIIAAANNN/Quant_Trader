@@ -5,7 +5,7 @@
     python -m quant_trader.forecast.evaluate features adapted --periods 2022
     python -m quant_trader.forecast.evaluate features generative --periods 2022 --step 10   # 抽樣版本較慢，減少日期
 
-K 線：分位數損失與中位數誤差相對「歷史波動基準」的改善、80% 區間涵蓋率。
+K 線：分位數損失與中位數誤差相對「歷史波動基準」的改善、80% 區間涵蓋率。台股的預測和預測指令一樣，先調整到能成交的價位。
 開盤後的版本另外和「開盤價加歷史波動」比較，才看得出模型在已知的跳空之外有多少貢獻。
 趨勢：上漲與相對強弱機率的 AUC、上漲機率的 Brier 改善、漲跌命中率（全部與信心最高一成），
 與每日同市場排序相關（Rank IC）。
@@ -20,7 +20,8 @@ import torch
 
 from quant_trader.config import FORECAST as CFG
 from quant_trader.forecast.network import TAUS, pinball
-from quant_trader.forecast.panel import CLOSES, HORIZONS, OUT, TARGETS
+from quant_trader.forecast.panel import CLOSES, FLAT, HORIZONS, OUT, TARGETS
+from quant_trader.forecast.prices import tradable
 from quant_trader.forecast.train import REPORTS, baseline, create, load_store, restore, settings
 
 BLOCK = 20  # 交易日；和最長的預測天數相同
@@ -77,7 +78,7 @@ def score(day, y, trend, quantiles, chance, base, prior, step):
     """單一市場、單一版本的各項指標。"""
     row = (1 - losses(quantiles, y).mean() / losses(np.broadcast_to(base, quantiles.shape), y).mean()).to_dict()
     low, high, due = quantiles[..., TAUS.index(0.1)], quantiles[..., TAUS.index(0.9)], np.isfinite(y)
-    row["80%涵蓋"] = ((y >= low) & (y <= high))[due].mean()
+    row["80%涵蓋"] = ((y >= low - FLAT) & (y <= high + FLAT))[due].mean()  # 價格剛好在邊界上也算
     for k, h in enumerate(HORIZONS):
         due = np.isfinite(trend[:, k])
         if not due.any():
@@ -107,15 +108,21 @@ def compare(day, y, first, second, step):
     return out
 
 
+def adjusted(output, store, rows):
+    """模型的輸出調整到能成交的價位。"""
+    quantiles, chance = output
+    return tradable(quantiles, store.price[rows], store.vol[rows], store.day[rows]), chance
+
+
 def predictions(run, period, store, rows, name):
-    """讀取已存的預測；權重或樣本較新時重算。"""
+    """讀取已存的模型輸出；權重或樣本較新時重算。"""
     folder = REPORTS / run / period
     path = folder / f"{name}.npz"
     if not path.exists() or path.stat().st_mtime < max(f.stat().st_mtime for f in (folder / "model.pt", *OUT.glob("*.npz"))):
         quantiles, chance = restore(run, period).to(store.device).predict(store, rows)
         np.savez(path, quantiles=quantiles, chance=chance)
     saved = np.load(path)
-    return saved["quantiles"], saved["chance"]
+    return adjusted((saved["quantiles"], saved["chance"]), store, rows)
 
 
 def evaluate(period, runs, store, step, name):
@@ -136,7 +143,7 @@ def evaluate(period, runs, store, step, name):
             gaps[market, f"{run} 對 {runs[0]}"] = compare(day, y, results[runs[0]], results[run], step)
         for run in runs:
             if settings(run)["opened"]:
-                start = create(run, period, store).predict(store, part)
+                start = adjusted(create(run, period, store).predict(store, part), store, part)
                 gaps[market, f"{run} 對 開盤價加歷史波動"] = compare(day, y, start, results[run], step)
         print(period, market, "樣本", len(part), "日期", len(np.unique(day)))
     return pd.DataFrame(table).T, pd.DataFrame(gaps)

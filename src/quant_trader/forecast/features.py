@@ -5,6 +5,7 @@
 報價：開盤前最後的報價和上述預期的差；還沒有報價時是 0。
 開盤：實際開盤的跳空和預期的差；只給開盤後才預測的版本，用來取代報價。
 財報：下次開盤前是否公布、盈餘意外與過去公布後的反應；美股另有預定的公布日。
+處置：台股因漲跌或成交過熱，改成每隔幾分鐘才撮合一次的期間，與恢復正常的那天。
 """
 
 import numpy as np
@@ -27,6 +28,7 @@ MIN_HISTORY = 40
 NEWS, QUOTED_NEWS = 2.0, 1.0  # 估計反應時，偏離預期的部分截斷在幾倍波動；看得到報價時預期較準，門檻較低
 WEEK = 5
 FADE = 20  # 盈餘意外的影響每隔幾個交易日減半
+SLOWEST = 20  # 撮合間隔取對數後，以幾分鐘為 1
 YEAR, SEASON = 364, (7, 28)  # 日曆天：去年同季公布日加 YEAR 推估下一次；落在 SEASON 之間算一個月內會公布
 STATE = ["days_to_next", "index_return"]
 QUOTES = ["quote_gap", "quote_day", "quote_market", "quote_known", "quote_own"]
@@ -241,19 +243,37 @@ def report_features(reports, frame, unit, market, following):
     )  # fmt: skip
 
 
-def features(frame, state, market, reports, quotes):
+def disposition_features(held, days, following):
+    """台股處置：下一個交易日撮合間隔多久（held_next）、還剩幾天（held_left）、是否剛要恢復正常（held_ends），與今天、近 20 日是否在處置。
+
+    只用當天已公布的處置；沒有處置時都是 0。
+    """
+    ahead, today, left = np.zeros((3, len(days)))
+    for case in held.itertuples():
+        size = np.log1p(case.minutes) / np.log1p(SLOWEST)
+        known = (days >= case.announced) & (following >= case.start) & (following <= case.end)
+        ahead[known] = size
+        left[known] = np.busday_count(following[known].to_numpy("datetime64[D]"), np.datetime64(case.end, "D")) + 1
+        today[(days >= case.start) & (days <= case.end)] = size
+    now = pd.Series(today > 0, days, dtype=float)
+    share = now.rolling(20, min_periods=1).mean()
+    return pd.DataFrame(dict(held_next=ahead, held_left=left / 10, held_ends=today * (ahead == 0), held_now=now, held_share=share))
+
+
+def features(frame, state, market, reports, quotes, held):
     """所有數值輸入；兩個市場的欄位相同。
 
     reports：歷來財報的公布時間（time，UTC）與盈餘意外（surprise，%）。
+    held：台股的處置紀錄，由先公布的到後公布的；美股是空表。
     quotes：自己的報價（move）與距今時間（age）、收盤前後的價格（before、after、settle）、
         其他股票報價推估的跳空（peer）、實際開盤的跳空（open）。
     """
     state = state.reindex(frame.index)
     price = price_features(frame, state)
     unit = np.exp(price.vol20)
-    following = frame.index[-1] + pd.Timedelta(days=np.nan_to_num(state.days_to_next.iloc[-1], nan=1))
+    following = frame.index + pd.to_timedelta(state.days_to_next.fillna(1).to_numpy(), unit="D")
     parts = [
-        state[["days_to_next"]], price, limit_features(frame, market, unit),
-        report_features(reports, frame, unit, market, following), overnight_features(frame, state, quotes, unit),
+        state[["days_to_next"]], price, limit_features(frame, market, unit), disposition_features(held, frame.index, following),
+        report_features(reports, frame, unit, market, following[-1]), overnight_features(frame, state, quotes, unit),
     ]  # fmt: skip
     return pd.concat(parts, axis=1)

@@ -29,7 +29,7 @@ LIVE = "live"  # 預測指令使用的期間；它的檢查期很短，不畫損
 WARMUP = 0.05
 ROOT = np.sqrt([d for d, _ in TARGETS])
 CHECKED = 50_000  # 每輪記錄損失時，訓練與檢查期各抽幾筆樣本
-PER_SAMPLE = ["pos", "code", "core", "vol", "y", "x", "day", "end", "trend"]  # 樣本檔裡每筆樣本一列的陣列
+PER_SAMPLE = ["pos", "code", "core", "vol", "price", "y", "x", "day", "end", "trend"]  # 樣本檔裡每筆樣本一列的陣列
 
 
 def load_store(device, pool="core"):

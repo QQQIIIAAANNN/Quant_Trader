@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from helpers import bars, build, quoted, reported, sheet, state
+from quant_trader.data.disposition import NOTHING
 from quant_trader.forecast import features as f
 
 
@@ -119,7 +120,7 @@ def test_report_after_a_holiday_still_counts_as_the_next_session():
     known = state(raw.index)
     known.iloc[-1, known.columns.get_loc("days_to_next")] = 6  # 連假：下一個交易日在六天後
     following = raw.index[-1] + pd.Timedelta(days=6)
-    x = f.features(f.clean(raw), known, "US", reported(f"{following:%Y-%m-%d}T12:00:00Z"), quoted(raw))
+    x = f.features(f.clean(raw), known, "US", reported(f"{following:%Y-%m-%d}T12:00:00Z"), quoted(raw), NOTHING)
     assert x.report_next.iloc[-1] == 1
 
 
@@ -239,6 +240,6 @@ def test_closing_auction_noise_is_expected_to_reverse():
 def test_markets_share_the_same_columns():
     raw = bars()
     frame, known = f.clean(raw), state(raw.index)
-    taiwan = f.features(frame, known, "TW", reported(), quoted(raw))
-    america = f.features(frame, known, "US", reported("2010-10-20T21:00:00Z"), quoted(raw).iloc[:0])
+    taiwan = f.features(frame, known, "TW", reported(), quoted(raw), NOTHING)
+    america = f.features(frame, known, "US", reported("2010-10-20T21:00:00Z"), quoted(raw).iloc[:0], NOTHING)
     assert taiwan.columns.equals(america.columns) and taiwan.iloc[-1].notna().all() and america.iloc[-1].notna().all()

@@ -216,8 +216,8 @@ class Store:
         self.segment = np.concatenate([p["segment"] + r for p, r in zip(panels, rise)])
         self.market = np.concatenate([np.full(len(p["pos"]), i) for i, p in enumerate(panels)])
         self.symbol = np.concatenate([p["symbols"][p["code"]] for p in panels])
-        self.day, self.end, self.core, self.vol, self.y, self.x, self.trend = (
-            np.concatenate([p[k] for p in panels]) for k in ("day", "end", "core", "vol", "y", "x", "trend")
+        self.day, self.end, self.core, self.vol, self.price, self.y, self.x, self.trend = (
+            np.concatenate([p[k] for p in panels]) for k in ("day", "end", "core", "vol", "price", "y", "x", "trend")
         )
         row_at = np.full(len(self.segment), -1)
         row_at[self.pos] = np.arange(len(self.pos))
