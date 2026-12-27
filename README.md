@@ -66,3 +66,8 @@ python -m quant_trader.forecast.chart features
 - `chart`：損失曲線。
 
 要納入新行情，先更新 `config/forecast.yaml` 的 `end` 與 `live` 期間。行情、權重與輸出放在 `data/`、`reports/`，不進 git。
+
+另一台電腦只要預測，不必下載訓練資料，也不必重新訓練。把這六個檔案複製到相同的位置就能執行，共約 20 MB：
+
+- `reports/forecast/features/live/model.pt`、`reports/forecast/opened/live/model.pt`
+- `data/forecast/` 的 `TW_gaps.parquet`、`US_gaps.parquet`、`TW_live.npz`、`US_live.npz`

@@ -30,9 +30,7 @@ INFERENCE = threading.Lock()
 def options(symbol):
     name = market.market_of(symbol)
     panel = resolve_path("data/forecast")
-    needed = [panel / f"{name}_gaps.parquet"]
-    if name == "US":
-        needed.append(panel / "US.npz")
+    needed = [panel / f"{name}_gaps.parquet", panel / f"{name}_live.npz"]
     common = [path.name for path in needed if not path.is_file()]
     if not find_spec("torch"):
         common.append("PyTorch")

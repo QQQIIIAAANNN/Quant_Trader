@@ -33,7 +33,7 @@ from quant_trader.forecast import snapshot
 from quant_trader.forecast.features import clean, features, market_state
 from quant_trader.forecast.impact import IMPACTS, effect, signals
 from quant_trader.forecast.network import TAUS
-from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, OUT, TARGETS, gaps_path, impact_path, stamps
+from quant_trader.forecast.panel import CONTEXT, FIELDS, HORIZONS, TARGETS, gaps_path, live_path, stamps
 from quant_trader.forecast.peers import peer_moves
 from quant_trader.forecast.prices import STOCK, tradable
 from quant_trader.forecast.train import LIVE, restore, settings
@@ -43,7 +43,6 @@ FIELD_NAMES = dict(open="開盤", high="最高", low="最低", close="收盤")
 PRICES = ["Open", "High", "Low", "Close"]
 DAILY = dict(Open="first", High="max", Low="min", Close="last", Volume="sum")
 QUOTE = dict(High="regularMarketDayHigh", Low="regularMarketDayLow", Close="regularMarketPrice", Volume="regularMarketVolume")
-PEER_DAYS = 1500  # 推估其他股票影響的紀錄長度（交易日）
 CHIP_DAYS = pd.Timedelta(days=300)  # 籌碼的紀錄長度（日曆天），足以算出平常的大小
 HELD_DAYS = pd.Timedelta(days=60)  # 重抓最近幾天的處置公告（日曆天）
 WORKERS = 6
@@ -154,20 +153,22 @@ def taiwan_quotes(following, typed):
     return moves if INDEX in moves else {}
 
 
-def quotes_until(following, symbol, taiwan, fetch=fetch_quotes):
+def past_quotes(symbol):
+    """歷來的報價；來源連不上時沿用已存的紀錄。"""
+    try:
+        return fetch_quotes(symbol)
+    except requests.RequestException as error:
+        print(f"{symbol} 過去的報價抓不到，沿用已存的紀錄：{error}")
+        return quotes_for(symbol)
+
+
+def quotes_until(following, symbol, taiwan, fetch=past_quotes):
     """歷來的報價，最後一筆是 following 即將開盤的這一次；taiwan：依交易日讀取台股這一次的報價。"""
     past = fetch(symbol)
     if not is_taiwan(symbol):
         return past
     now = pd.DataFrame(dict(move=taiwan(following).get(symbol, np.nan)), [following])
     return pd.concat([past[past.index < following], now])
-
-
-def leaders(market):
-    """訓練樣本最後一天的主要股票。"""
-    saved = np.load(OUT / f"{market}.npz")
-    day = saved["day"]
-    return list(saved["symbols"][saved["code"][saved["core"] & (day == day.max())]])
 
 
 def others_quotes(market, following, taiwan, quotes):
@@ -177,7 +178,7 @@ def others_quotes(market, following, taiwan, quotes):
     calendar = CFG["markets"][market]["calendar"]
     if following not in quotes(following, calendar).move.dropna().index:
         return {}
-    names = [calendar, *leaders(market)]
+    names = [calendar, *np.load(live_path(market))["leaders"]]
     with ThreadPoolExecutor(WORKERS) as pool:
         moves = dict(zip(names, pool.map(premarket_move, names)))
     return {name: move for name, move in moves.items() if np.isfinite(move)}
@@ -185,7 +186,7 @@ def others_quotes(market, following, taiwan, quotes):
 
 def peers_until(market, following, today):
     """每一檔依其他股票報價推估的跳空，最後一筆是 following；過去也只用今天有報價的股票，前後才一致。"""
-    gaps = pd.read_parquet(gaps_path(market)).tail(PEER_DAYS)
+    gaps = pd.read_parquet(gaps_path(market))
     gaps = gaps.reindex(gaps.index[gaps.index < following].append(pd.DatetimeIndex([following])))
     quotes = pd.DataFrame({name: quotes_for(name).move for name in today}).reindex(gaps.index)
     quotes.loc[following] = pd.Series(today, dtype=float)
@@ -216,7 +217,8 @@ def inputs(symbol, load, quotes, peers, held):
     chips = latest_chips(symbol, day) if market == "TW" else chips_for(symbol)
     cases = disposition.of(symbol, held(day)) if market == "TW" else disposition.NOTHING
     x = features(frame, state, market, latest_reports(symbol), now, cases)
-    impact = effect(signals(frame, x, chips).iloc[-1].to_numpy(), **np.load(impact_path(market)))
+    saved = np.load(live_path(market))
+    impact = effect(signals(frame, x, chips).iloc[-1].to_numpy(), saved["center"], saved["weights"])
     x = pd.concat([x.iloc[-1], pd.Series(impact, IMPACTS)])
     window = frame.iloc[-CONTEXT:]
     if len(window) < CONTEXT or window.segment.nunique() > 1 or x.isna().any():

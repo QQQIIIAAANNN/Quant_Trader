@@ -34,6 +34,7 @@ TARGETS = [(d, f) for d in range(1, BARS + 1) for f in PRICE_COLUMNS] + [(LAST, 
 CLOSES = [TARGETS.index((h, "close")) for h in HORIZONS]
 FLAT = 1e-3  # 標準化報酬在此以下視為平盤，不算上漲
 WORKERS = 8
+RECENT = 1500  # 開盤跳空存檔保留的長度（交易日），足以推估共同因子
 
 
 def samples(frame, x):
@@ -61,13 +62,13 @@ def gaps_of(symbol):
 
 
 def gaps_path(market):
-    """各股歷來的開盤跳空，預測時用來推估當天的共同因子。"""
+    """各股近年的開盤跳空，預測時用來推估當天的共同因子。"""
     return OUT / f"{market}_gaps.parquet"
 
 
-def impact_path(market):
-    """各項訊號影響的最新係數，預測時使用。"""
-    return OUT / f"{market}_impact.npz"
+def live_path(market):
+    """預測時另外需要的少量資料：各項訊號影響的最新係數，與最近一天的主要股票。"""
+    return OUT / f"{market}_live.npz"
 
 
 def actual_price(close, seen):
@@ -128,7 +129,7 @@ def build(market):
     names = [*symbols(market), settings["calendar"]]
     with ProcessPoolExecutor(WORKERS) as pool:
         gaps = pd.DataFrame(dict(zip(names, pool.map(gaps_of, names, chunksize=20))), state.index, dtype=np.float32)
-        gaps.to_parquet(gaps_path(market))
+        gaps.tail(RECENT).to_parquet(gaps_path(market))
         peers = peer_moves(gaps, pd.DataFrame({name: quotes_for(name).move for name in names}))
         job = partial(prepare, market=market, state=state)
         stocks = [s for s in pool.map(job, names[:-1], (peers[name] for name in names), chunksize=20) if s]
@@ -149,7 +150,8 @@ def build(market):
     pos, code, position, day, end, vol, price, y, x, signal = (np.concatenate(p) for p in zip(*parts))
     core, columns = position <= settings["top"], stocks[0]["columns"]
     impact, latest = estimate(signal, missed(columns, x, y), day, core)
-    np.savez(impact_path(market), **latest)
+    leaders = np.array(names)[code[core & (day == day.max())]]
+    np.savez(live_path(market), leaders=leaders, **latest)
     np.savez(
         OUT / f"{market}.npz", bars=np.concatenate(bars), stamps=np.concatenate(times), segment=np.concatenate(segments),
         symbols=np.array(names), columns=np.array([*columns, *IMPACTS]), x=np.concatenate([x, impact], axis=1),

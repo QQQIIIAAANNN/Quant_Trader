@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+import requests
 
 pytest.importorskip("torch")
 
@@ -46,8 +47,8 @@ def test_live_inputs_equal_the_training_sample(monkeypatch, tmp_path, opened):
     whole[OPENED] *= opened  # 開盤前看不到開盤價
     signal = signals(frame, whole, known_chips).iloc[today].to_numpy()
     latest = dict(center=np.full(len(signal), 0.5), weights=rng.normal(0, 1, (len(signal), len(IMPACTS))))
-    np.savez(tmp_path / "impact.npz", **latest)
-    monkeypatch.setattr(predict, "impact_path", lambda _: tmp_path / "impact.npz")
+    np.savez(tmp_path / "live.npz", **latest)
+    monkeypatch.setattr(predict, "live_path", lambda _: tmp_path / "live.npz")
 
     (window, stamp, x, market), info = predict.inputs(
         "AAPL", known, lambda _, name: moves[name][:following].drop(columns=["peer", "open"]), lambda *_: peers[:following], held=None,  # 美股沒有處置
@@ -174,9 +175,21 @@ def test_peers_use_only_the_stocks_quoted_today(monkeypatch, tmp_path):
     assert predict.peers_until("US", days[-1], {}).isna().to_numpy().all()
 
 
-def test_us_quotes_are_fetched_only_after_premarket_trading_begins(monkeypatch):
+def test_saved_quotes_are_used_when_the_source_refuses(monkeypatch, capsys):
+    saved = pd.DataFrame(dict(move=[0.01]), index=[pd.Timestamp("2024-01-05")])
+
+    def refuse(_):
+        raise requests.HTTPError("402")
+
+    monkeypatch.setattr(predict, "fetch_quotes", refuse)
+    monkeypatch.setattr(predict, "quotes_for", dict([("2330.TW", saved)]).get)
+    assert predict.past_quotes("2330.TW") is saved and "402" in capsys.readouterr().out
+
+
+def test_us_quotes_are_fetched_only_after_premarket_trading_begins(monkeypatch, tmp_path):
     today = pd.Timestamp("2024-01-08")
-    monkeypatch.setattr(predict, "leaders", lambda _: ["AAPL", "NVDA"])
+    np.savez(tmp_path / "live.npz", leaders=np.array(["AAPL", "NVDA"]))
+    monkeypatch.setattr(predict, "live_path", lambda _: tmp_path / "live.npz")
     monkeypatch.setattr(predict, "premarket_move", dict(SPY=0.01, AAPL=0.02, NVDA=np.nan).get)
 
     def ask(day):
